@@ -19,6 +19,7 @@ import developerFormRoutes from './services/developer/routes/formRoutes.js';
 import developerKasmRoutes from './services/developer/routes/kasmRoutes.js';
 import uploadRoutes from './services/shared/routes/uploadRoutes.js';
 import optionsRoutes from './services/shared/routes/optionsRoutes.js';
+import webhookRoutes from './services/webhooks/routes/webhookRoutes.js';
 import { testDbConnection } from './config/database.js';
 
 dotenv.config();
@@ -38,7 +39,8 @@ securityMiddleware(app);
 // Rate limiting (commented out for development - RE-ENABLE IN PRODUCTION!)
 // app.use(rateLimiter);
 
-
+// Webhook routes MUST be mounted BEFORE body parser to get raw request body for signature verification
+app.use('/api/webhooks', webhookRoutes);
 
 // Body parser
 app.use(express.json({ limit: '10kb' }));

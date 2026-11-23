@@ -20,6 +20,14 @@ router.post('/onboarding/step4', authMiddleware(['developer']), validate(develop
 router.post('/onboarding/step5', authMiddleware(['developer']), validate(developerOnboardingStep5Schema), DeveloperAuthController.completeOnboardingStep5);
 router.post('/onboarding/step6', authMiddleware(['developer']), validate(developerOnboardingStep6Schema), DeveloperAuthController.completeOnboardingStep6);
 
+// Billing endpoints (Step 4 split)
+router.post('/onboarding/billing/save-data', authMiddleware(['developer']), validate(developerOnboardingStep4Schema), DeveloperAuthController.saveBillingData);
+
+// Stripe payment method endpoints (NEW)
+router.post('/onboarding/billing/setup-intent', authMiddleware(['developer']), DeveloperAuthController.createPaymentSetupIntent);
+router.post('/onboarding/billing/confirm-payment-method', authMiddleware(['developer']), DeveloperAuthController.confirmPaymentMethod);
+router.post('/onboarding/billing/create-test-payment-method', authMiddleware(['developer']), DeveloperAuthController.createTestPaymentMethod);
+
 // Onboarding data endpoints
 router.get('/onboarding/data', authMiddleware(['developer']), DeveloperAuthController.getOnboardingData);
 router.get('/onboarding/progress', authMiddleware(['developer']), DeveloperAuthController.getOnboardingProgress);

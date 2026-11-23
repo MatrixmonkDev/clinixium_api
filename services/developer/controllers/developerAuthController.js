@@ -8,11 +8,15 @@ import RefreshTokenService from '../../../services/refreshTokenService.js';
 import LoginActivityService from '../../../services/loginActivityService.js';
 import TwoFactorService from '../../../services/twoFactorService.js';
 import EmailService from '../../../services/emailService.js';
+import StripeService from '../../../services/stripeService.js';
+import Stripe from 'stripe';
 import { setRefreshCookie } from '../../../utils/refreshCookie.js';
 import { getRequestInfo } from '../../../utils/requestInfo.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 import crypto from 'crypto';
 import pool from '../../../config/database.js';
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 class DeveloperAuthController {
   static async register(req, res, next) {
@@ -96,11 +100,11 @@ class DeveloperAuthController {
         });
       }
 
-      if (developer.status !== 1) {
-        await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'failed', 'Account inactive');
+      if (developer.status === 2) {
+        await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'failed', 'Account expired');
         return res.status(403).json({
           success: false,
-          message: 'Account is inactive',
+          message: 'Account expired',
         });
       }
 
@@ -435,13 +439,12 @@ class DeveloperAuthController {
         });
       }
 
-      // Mark email as verified
+      // Mark email as verified (only update email verification fields, not status)
       await Developer.update(developer.id, {
         email_verified_at: getCurrentTimestampString(),
         email_verification_token: null,
         email_verification_expires_at: null,
-        status: 1, // Active
-        onboarding_step: 1, // Initialize onboarding step
+        email_verification_attempts: 0,
       });
 
       res.status(200).json({
@@ -705,8 +708,8 @@ class DeveloperAuthController {
     }
   }
 
-  // Onboarding Step 4: Billing Details
-  static async completeOnboardingStep4(req, res, next) {
+  // Onboarding Step 4: Save Billing Data (Part 1)
+  static async saveBillingData(req, res, next) {
     try {
       const developerId = req.user.id;
       const {
@@ -754,7 +757,7 @@ class DeveloperAuthController {
 
       if (existingBilling) {
         // Update existing billing
-        await DeveloperBilling.update(existingBilling.id, {
+        const updateData = {
           billing_email,
           billing_phone,
           billing_address,
@@ -763,9 +766,22 @@ class DeveloperAuthController {
           billing_zip_code,
           billing_country_id,
           tax_id,
-        });
+        };
+
+        // Set trial period if not already set
+        if (!existingBilling.trial_ends_at) {
+          const trialEndsAt = new Date();
+          trialEndsAt.setDate(trialEndsAt.getDate() + 14);
+          updateData.trial_ends_at = trialEndsAt;
+          updateData.billing_status = 'trial';
+        }
+
+        await DeveloperBilling.update(existingBilling.id, updateData);
       } else {
-        // Create new billing
+        // Create new billing with trial period
+        const trialEndsAt = new Date();
+        trialEndsAt.setDate(trialEndsAt.getDate() + 14); // 14-day trial
+
         await DeveloperBilling.create({
           developer_id: developerId,
           organization_id: organization.id,
@@ -777,6 +793,48 @@ class DeveloperAuthController {
           billing_zip_code,
           billing_country_id,
           tax_id,
+          trial_ends_at: trialEndsAt,
+          billing_status: 'trial',
+        });
+      }
+
+      res.status(200).json({
+        success: true,
+        message: 'Billing data saved successfully',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Onboarding Step 4: Complete (Part 3 - Final)
+  static async completeOnboardingStep4(req, res, next) {
+    try {
+      const developerId = req.user.id;
+
+      // Check if billing exists for this developer
+      const billing = await DeveloperBilling.findByDeveloperId(developerId);
+
+      if (!billing) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please save billing data first. Use /onboarding/billing/save-data',
+        });
+      }
+
+      // Check if billing email is present (required for Stripe customer)
+      if (!billing.billing_email) {
+        return res.status(400).json({
+          success: false,
+          message: 'Billing email is required. Please save billing data with email.',
+        });
+      }
+
+      // Check if payment method is set up
+      if (!billing.default_payment_method_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please complete payment method setup (Stripe - Card or ACH) before proceeding. Use /onboarding/billing/setup-intent and /onboarding/billing/confirm-payment-method',
         });
       }
 
@@ -797,6 +855,194 @@ class DeveloperAuthController {
     }
   }
 
+  /**
+   * Create Stripe Setup Intent for payment method setup
+   * NEW API: Creates Stripe customer and Setup Intent
+   */
+  static async createPaymentSetupIntent(req, res, next) {
+    try {
+      const developerId = req.user.id;
+
+      // Get developer billing info
+      const billing = await DeveloperBilling.findByDeveloperId(developerId);
+
+      if (!billing) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please save billing data first. Use /onboarding/billing/save-data',
+        });
+      }
+
+      if (!billing.billing_email) {
+        return res.status(400).json({
+          success: false,
+          message: 'Billing email is required. Please save billing data with email.',
+        });
+      }
+
+      // Allow only card / ACH, never link
+      const allowed = ['card', 'us_bank_account'];
+      const requested = Array.isArray(req.body?.payment_method_types)
+        ? req.body.payment_method_types
+        : allowed;
+      const types = requested.filter((t) => allowed.includes(t));
+
+      // Create or retrieve Stripe customer
+      const { customer_id } = await StripeService.createStripeCustomer(
+        developerId,
+        billing.billing_email,
+        req.user.user_name || 'Developer'
+      );
+
+      // Create Setup Intent
+      const setupIntent = await StripeService.createSetupIntent(
+        customer_id,
+        developerId,
+        types.length ? types : allowed
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Setup Intent created successfully',
+        data: {
+          client_secret: setupIntent.client_secret,
+          stripe_customer_id: customer_id,
+          publishable_key: process.env.STRIPE_PUBLISHABLE_KEY,
+          payment_method_types: setupIntent.payment_method_types,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+/**
+ * Confirm payment method setup
+ * Saves the new payment method and replaces the previous one
+ */
+  static async confirmPaymentMethod(req, res, next) {
+    try {
+      const developerId = req.user.id;
+      const { payment_method_id, payment_method_type = 'card' } = req.body;
+
+      if (!payment_method_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Payment method ID is required',
+        });
+      }
+
+      // Get billing info
+      const billing = await DeveloperBilling.findByDeveloperId(developerId);
+
+      if (!billing || !billing.stripe_customer_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Stripe customer not found. Please create Setup Intent first.',
+        });
+      }
+
+      // Retrieve payment method from Stripe to verify it exists
+      const paymentMethod = await StripeService.retrievePaymentMethod(payment_method_id);
+
+      if (!['card', 'us_bank_account'].includes(paymentMethod.type)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Only card or bank account is supported',
+        });
+      }
+
+      // Attach payment method to customer if not already attached
+      if (!paymentMethod.customer) {
+        await StripeService.attachPaymentMethodToCustomer(
+          billing.stripe_customer_id,
+          payment_method_id
+        );
+      } else if (paymentMethod.customer !== billing.stripe_customer_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid payment method',
+        });
+      }
+
+      // Map Stripe payment method type to database ENUM (only card and ach supported)
+      // Use paymentMethod.type from Stripe API response as source of truth
+      const paymentMethodTypeMap = {
+        'card': 'card',
+        'us_bank_account': 'ach',
+        'link': 'card',
+      };
+      const mappedPaymentMethodType = paymentMethodTypeMap[paymentMethod.type] || 'card';
+
+      // Update billing record with payment method details
+      await StripeService.updateDeveloperBillingWithPaymentMethod(
+        developerId,
+        paymentMethod,
+        mappedPaymentMethodType
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Payment method added successfully',
+        data: {
+          payment_method_id: payment_method_id,
+          payment_method_type: paymentMethod.type,
+          card_brand: paymentMethod.card?.brand,
+          card_last4: paymentMethod.card?.last4,
+          bank_name: paymentMethod.us_bank_account?.bank_name,
+          bank_account_type: paymentMethod.us_bank_account?.account_type,
+          bank_last4: paymentMethod.us_bank_account?.last4,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Create test payment method (for testing only)
+   * TEST API: Creates a test payment method using Stripe SDK
+   */
+  static async createTestPaymentMethod(req, res, next) {
+    try {
+      const developerId = req.user.id;
+
+      // Get billing info
+      const billing = await DeveloperBilling.findByDeveloperId(developerId);
+      if (!billing || !billing.stripe_customer_id) {
+        return res.status(400).json({
+          success: false,
+          message: 'Stripe customer not found. Please create Setup Intent first.',
+        });
+      }
+
+      // 1. Create test payment method using a Stripe test token
+      const paymentMethod = await stripe.paymentMethods.create({
+        type: 'card',
+        card: {
+          token: 'tok_visa', // Safe alternative to raw card numbers
+        },
+      });
+
+      // 2. Attach it to the Stripe Customer
+      await stripe.paymentMethods.attach(paymentMethod.id, {
+        customer: billing.stripe_customer_id,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Test payment method created and attached',
+        data: {
+          payment_method_id: paymentMethod.id,
+          card_brand: paymentMethod.card.brand,
+          card_last4: paymentMethod.card.last4,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // Onboarding Step 5: Agreements
   static async completeOnboardingStep5(req, res, next) {
     try {
@@ -805,6 +1051,23 @@ class DeveloperAuthController {
         agreed_document_ids,
         signature_upload_id,
       } = req.body;
+
+      // === STRIPE PAYMENT METHOD VALIDATION (UNCOMMENT IN PRODUCTION) ===
+      const [billing] = await pool.execute(
+        'SELECT default_payment_method_id, trial_ends_at FROM developer_billing WHERE developer_id = ?',
+        [developerId]
+      );
+      
+      // Check if trial period has ended
+      if (billing[0] && billing[0].trial_ends_at && new Date(billing[0].trial_ends_at) < new Date()) {
+        if (!billing[0].default_payment_method_id) {
+          return res.status(400).json({
+            success: false,
+            message: 'Trial period ended. Please add a payment method to continue.',
+          });
+        }
+      }
+      // === END PAYMENT METHOD VALIDATION ===
 
       // Validate that at least one document is agreed
       if (!agreed_document_ids || !Array.isArray(agreed_document_ids) || agreed_document_ids.length === 0) {

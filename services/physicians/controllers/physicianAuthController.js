@@ -8,6 +8,7 @@ import PhysicianMedicalLicense from '../models/PhysicianMedicalLicense.js';
 import PhysicianComplianceDocument from '../models/PhysicianComplianceDocument.js';
 import AuthService from '../../../services/authService.js';
 import TwoFactorService from '../../../services/twoFactorService.js';
+import StripeService from '../../../services/stripeService.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1126,6 +1127,43 @@ class PhysicianAuthController {
     }
   }
 
+  /**
+   * Complete Step 4 using Stripe Identity Verification
+   * NEW API: Creates Stripe verification session and returns URL
+   */
+  static async completeStep4Stripe(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+
+      // Get the base URL for return URL
+      const protocol = req.protocol;
+      const host = req.get('host');
+      const baseUrl = `${protocol}://${host}`;
+
+      // Return URL after verification completes
+      const returnUrl = `${baseUrl}/physician/onboarding/step4-stripe-callback`;
+
+      // Create Stripe verification session
+      const verificationSession = await StripeService.createVerificationSession(
+        physicianId,
+        returnUrl
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Stripe verification session created',
+        data: {
+          verification_url: verificationSession.url,
+          session_id: verificationSession.session_id,
+          identity_status: 'pending',
+          identity_provider: 'stripe',
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async completeStep5(req, res, next) {
     const connection = await pool.getConnection();
     try {
@@ -1138,6 +1176,21 @@ class PhysicianAuthController {
         conflict_of_interest_details,
         signature_upload_id,
       } = req.body;
+
+      // === STRIPE IDENTITY VERIFICATION CHECK (UNCOMMENT IN PRODUCTION) ===
+      // const [physicianCheck] = await connection.execute(
+      //   'SELECT identity_status FROM physicians WHERE id = ?',
+      //   [physicianId]
+      // );
+      // 
+      // if (physicianCheck[0].identity_status !== 'verified') {
+      //   await connection.rollback();
+      //   return res.status(400).json({
+      //     success: false,
+      //     message: 'Identity verification required. Please complete Step 4 first.',
+      //   });
+      // }
+      // === END STRIPE VERIFICATION CHECK ===
 
       const now = getCurrentTimestampString();
 

@@ -14,15 +14,16 @@ class DeveloperBilling {
       billing_zip_code,
       billing_country_id,
       tax_id,
+      trial_ends_at,
+      billing_status = 'trial',
     } = data;
 
     const query = `
       INSERT INTO developer_billing (
         developer_id, organization_id, billing_email, billing_phone,
         billing_address, billing_city, billing_state, billing_zip_code,
-        billing_country_id, tax_id,
-        billing_status, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        billing_country_id, tax_id, trial_ends_at, billing_status, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const now = getCurrentTimestampString();
@@ -37,7 +38,8 @@ class DeveloperBilling {
       billing_zip_code ?? null,
       billing_country_id ?? null,
       tax_id ?? null,
-      'trial',
+      trial_ends_at ?? null,
+      billing_status,
       1,
       now,
     ]);
@@ -56,8 +58,8 @@ class DeveloperBilling {
     const values = [];
 
     for (const [key, value] of Object.entries(data)) {
-      // Only update if value is provided (not undefined and not null)
-      if (value !== undefined && value !== null && value !== '') {
+      // Update if value is provided (allow null for some fields like trial_ends_at)
+      if (value !== undefined) {
         fields.push(`${key} = ?`);
         values.push(value);
       }

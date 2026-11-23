@@ -27,6 +27,7 @@
     "node-mailjet": "^6.0.11",
     "qrcode": "^1.5.4",
     "speakeasy": "^2.0.0",
+    "stripe": "^23.2.0",
     "uuid": "^14.0.3"
   }
 }

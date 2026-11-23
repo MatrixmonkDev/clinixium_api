@@ -55,6 +55,9 @@ router.post('/onboarding/step3', authMiddleware(['physician']), validate(onboard
 // Step 4: Identity Verification
 router.post('/onboarding/step4', authMiddleware(['physician']), validate(onboardingStep4Schema), PhysicianAuthController.completeStep4);
 
+// Step 4: Identity Verification (Stripe Integration - NEW)
+router.post('/onboarding/step4-stripe', authMiddleware(['physician']), PhysicianAuthController.completeStep4Stripe);
+
 // Step 5: Compliance
 router.post('/onboarding/step5', authMiddleware(['physician']), validate(onboardingStep5Schema), PhysicianAuthController.completeStep5);
 
