@@ -297,11 +297,17 @@ class PhysicianController {
         const [currentPhysician] = await pool.execute('SELECT * FROM physicians WHERE id = ?', [physicianId]);
         const oldData = currentPhysician[0] || {};
 
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(mainProfileFields)) {
+          filteredOldData[key] = oldData[key];
+        }
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'physicians',
-          old_data: oldData,
+          old_data: filteredOldData,
           new_data: mainProfileFields,
           changed_fields: PhysicianController._getChangedFieldsForUpdate(oldData, mainProfileFields),
           changed_by_user_type: 'P',
@@ -482,11 +488,17 @@ class PhysicianController {
         );
         const oldData = currentAIExperience[0] || {};
 
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(aiExperience)) {
+          filteredOldData[key] = oldData[key];
+        }
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'physician_ai_experiences',
-          old_data: oldData,
+          old_data: filteredOldData,
           new_data: aiExperience,
           changed_fields: PhysicianController._getChangedFieldsForUpdate(oldData, aiExperience),
           changed_by_user_type: 'P',

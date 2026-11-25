@@ -3,6 +3,156 @@ import pool from '../../../config/database.js';
 
 class ProfileUpdateController {
   /**
+   * Helper function to enrich audit data with names and URLs
+   */
+  static async enrichAuditData(data, table_name) {
+    if (!data) return data;
+
+    const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+    // Helper to enrich array data
+    const enrichArray = async (items) => {
+      if (!Array.isArray(items)) return items;
+      
+      const enriched = [];
+      for (const item of items) {
+        const enrichedItem = { ...item };
+
+        // Department ID -> add department name
+        if (item.medical_department_id) {
+          const [dept] = await pool.execute(
+            'SELECT name FROM medical_departments WHERE id = ?',
+            [item.medical_department_id]
+          );
+          if (dept[0]) {
+            enrichedItem.department_name = dept[0].name;
+          }
+        }
+
+        // Category ID -> add category name
+        if (item.medical_category_id) {
+          const [cat] = await pool.execute(
+            'SELECT name FROM medical_categories WHERE id = ?',
+            [item.medical_category_id]
+          );
+          if (cat[0]) {
+            enrichedItem.category_name = cat[0].name;
+          }
+        }
+
+        // Practice Setting ID -> add practice setting name
+        if (item.practice_setting_id) {
+          const [ps] = await pool.execute(
+            'SELECT name FROM practice_settings WHERE id = ?',
+            [item.practice_setting_id]
+          );
+          if (ps[0]) {
+            enrichedItem.practice_setting_name = ps[0].name;
+          }
+        }
+
+        // Imaging Modality ID -> add modality name
+        if (item.imaging_modality_id) {
+          const [mod] = await pool.execute(
+            'SELECT name FROM imaging_modalities WHERE id = ?',
+            [item.imaging_modality_id]
+          );
+          if (mod[0]) {
+            enrichedItem.imaging_modality_name = mod[0].name;
+          }
+        }
+
+        // AI Experience ID -> add experience name
+        if (item.ai_annotation_experience_id) {
+          const [ai] = await pool.execute(
+            'SELECT name FROM ai_annotation_experiences WHERE id = ?',
+            [item.ai_annotation_experience_id]
+          );
+          if (ai[0]) {
+            enrichedItem.ai_annotation_experience_name = ai[0].name;
+          }
+        }
+
+        enriched.push(enrichedItem);
+      }
+      return enriched;
+    };
+
+    // Helper to enrich single object
+    const enrichObject = async (obj) => {
+      if (!obj || typeof obj !== 'object') return obj;
+
+      const enriched = { ...obj };
+
+      // Upload IDs -> add full URL
+      if (obj.upload_id) {
+        const [upload] = await pool.execute(
+          'SELECT url FROM user_uploads WHERE id = ?',
+          [obj.upload_id]
+        );
+        if (upload[0]) {
+          enriched.upload_url = `${baseUrl}${upload[0].url}`;
+        }
+      }
+
+      // Country ID -> add country name
+      if (obj.country_id) {
+        const [country] = await pool.execute(
+          'SELECT name FROM country_codes WHERE id = ?',
+          [obj.country_id]
+        );
+        if (country[0]) {
+          enriched.country_name = country[0].name;
+        }
+      }
+
+      // Billing Country ID -> add country name
+      if (obj.billing_country_id) {
+        const [country] = await pool.execute(
+          'SELECT name FROM country_codes WHERE id = ?',
+          [obj.billing_country_id]
+        );
+        if (country[0]) {
+          enriched.billing_country_name = country[0].name;
+        }
+      }
+
+      // Country Code ID -> add country code and name
+      if (obj.country_code_id) {
+        const [country] = await pool.execute(
+          'SELECT code, name FROM country_codes WHERE id = ?',
+          [obj.country_code_id]
+        );
+        if (country[0]) {
+          enriched.country_code = country[0].code;
+          enriched.country_code_name = country[0].name;
+        }
+      }
+
+      // Timezone ID -> add timezone name
+      if (obj.timezone_id) {
+        const [timezone] = await pool.execute(
+          'SELECT name FROM timezones WHERE id = ?',
+          [obj.timezone_id]
+        );
+        if (timezone[0]) {
+          enriched.timezone_name = timezone[0].name;
+        }
+      }
+
+      return enriched;
+    };
+
+    // Handle array data (for physician associations)
+    if (Array.isArray(data)) {
+      return await enrichArray(data);
+    }
+
+    // Handle single object
+    return await enrichObject(data);
+  }
+
+  /**
    * Helper function to compare old and new data and extract changed fields
    */
   static getChangedFields(oldData, newData, excludedFields = ['email', 'id', 'uuid', 'created_on', 'updated_on']) {
@@ -190,9 +340,18 @@ class ProfileUpdateController {
       
       const pendingRequests = await ProfileChangeAuditLog.getUserPendingRequests(user_type, user_id);
 
+      // Enrich data with names and URLs
+      const enrichedRequests = [];
+      for (const request of pendingRequests) {
+        const enrichedRequest = { ...request };
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+        enrichedRequests.push(enrichedRequest);
+      }
+
       res.status(200).json({
         success: true,
-        data: pendingRequests,
+        data: enrichedRequests,
       });
     } catch (error) {
       next(error);
@@ -212,9 +371,18 @@ class ProfileUpdateController {
       
       const history = await ProfileChangeAuditLog.getUserHistory(user_type, user_id, limit);
 
+      // Enrich data with names and URLs
+      const enrichedHistory = [];
+      for (const request of history) {
+        const enrichedRequest = { ...request };
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+        enrichedHistory.push(enrichedRequest);
+      }
+
       res.status(200).json({
         success: true,
-        data: history,
+        data: enrichedHistory,
       });
     } catch (error) {
       next(error);
@@ -524,9 +692,18 @@ class ProfileUpdateController {
 
       const pendingRequests = await ProfileChangeAuditLog.getPendingRequests(limit, offset);
 
+      // Enrich data with names and URLs
+      const enrichedRequests = [];
+      for (const request of pendingRequests) {
+        const enrichedRequest = { ...request };
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+        enrichedRequests.push(enrichedRequest);
+      }
+
       res.status(200).json({
         success: true,
-        data: pendingRequests,
+        data: enrichedRequests,
       });
     } catch (error) {
       next(error);
@@ -553,6 +730,10 @@ class ProfileUpdateController {
       request.old_data = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
       request.new_data = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
       request.changed_fields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+
+      // Enrich data with names and URLs
+      request.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
+      request.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
 
       res.status(200).json({
         success: true,

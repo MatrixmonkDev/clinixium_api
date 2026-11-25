@@ -181,11 +181,17 @@ class DeveloperController {
         );
         const oldData = currentOrganization[0] || {};
 
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(organizationData)) {
+          filteredOldData[key] = oldData[key];
+        }
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'D',
           user_id: developerId,
           table_name: 'developer_organizations',
-          old_data: oldData,
+          old_data: filteredOldData,
           new_data: organizationData,
           changed_fields: this._getChangedFieldsForUpdate(oldData, organizationData),
           changed_by_user_type: 'D',
@@ -220,11 +226,17 @@ class DeveloperController {
         );
         const oldData = currentRepresentative[0] || {};
 
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(representativeData)) {
+          filteredOldData[key] = oldData[key];
+        }
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'D',
           user_id: developerId,
           table_name: 'developer_representatives',
-          old_data: oldData,
+          old_data: filteredOldData,
           new_data: representativeData,
           changed_fields: this._getChangedFieldsForUpdate(oldData, representativeData),
           changed_by_user_type: 'D',
@@ -261,11 +273,17 @@ class DeveloperController {
         );
         const oldData = currentBilling[0] || {};
 
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(billingData)) {
+          filteredOldData[key] = oldData[key];
+        }
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'D',
           user_id: developerId,
           table_name: 'developer_billing',
-          old_data: oldData,
+          old_data: filteredOldData,
           new_data: billingData,
           changed_fields: this._getChangedFieldsForUpdate(oldData, billingData),
           changed_by_user_type: 'D',
