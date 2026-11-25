@@ -37,7 +37,6 @@ class Physician {
       timezone_id ?? null,
       language ?? null,
       now,
-      0, // status = 0 (pending) instead of 1 (approved)
     ]);
 
     return result.insertId;

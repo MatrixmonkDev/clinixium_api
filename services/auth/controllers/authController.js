@@ -33,7 +33,19 @@ class AuthController {
         userType: tokenData.user_type,
       });
 
-      const newRefreshToken = await RefreshTokenService.generateRefreshToken(tokenData.user_id, tokenData.user_type);
+      // Generate new refresh token with same session_id to maintain session
+      const newRefreshToken = await RefreshTokenService.generateRefreshToken(
+        tokenData.user_id,
+        tokenData.user_type,
+        {
+          sessionId: tokenData.session_id,
+          deviceName: tokenData.device_name,
+          deviceType: tokenData.device_type,
+          ipAddress: tokenData.ip_address,
+          userAgent: tokenData.user_agent,
+          location: tokenData.location
+        }
+      );
       await RefreshTokenService.revokeRefreshToken(refreshToken);
       setRefreshCookie(res, newRefreshToken);
 

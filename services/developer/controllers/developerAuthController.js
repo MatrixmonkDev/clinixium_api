@@ -12,6 +12,7 @@ import StripeService from '../../../services/stripeService.js';
 import Stripe from 'stripe';
 import { setRefreshCookie } from '../../../utils/refreshCookie.js';
 import { getRequestInfo } from '../../../utils/requestInfo.js';
+import { getDeviceInfo } from '../../../utils/deviceInfo.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 import crypto from 'crypto';
 import pool from '../../../config/database.js';
@@ -90,6 +91,7 @@ class DeveloperAuthController {
     try {
       const { email, password } = req.body;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const developer = await Developer.findByEmail(email);
       if (!developer) {
@@ -171,7 +173,7 @@ class DeveloperAuthController {
         userType: 'developer',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'success');
@@ -210,6 +212,7 @@ class DeveloperAuthController {
       const { two_factor_code } = req.body;
       const developerId = req.user.id;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const developer = await Developer.findById(developerId);
       if (!developer) {
@@ -268,7 +271,7 @@ class DeveloperAuthController {
         userType: 'developer',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'success');

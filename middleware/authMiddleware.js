@@ -13,7 +13,6 @@ const authMiddleware = (allowedUserTypes = null) => {
       }
 
       const token = authHeader.substring(7);
-
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       // Check user type if specified
@@ -30,6 +29,31 @@ const authMiddleware = (allowedUserTypes = null) => {
       return res.status(401).json({
         success: false,
         message: 'Invalid or expired token',
+      });
+    }
+  };
+};
+
+export const checkPermission = (module, permission) => {
+  return async (req, res, next) => {
+    try {
+      // Import Admin only when needed to avoid circular dependency
+      const Admin = (await import('../services/admin/models/Admin.js')).default;
+      const adminId = req.user.id;
+      const hasPermission = await Admin.hasPermission(adminId, module, permission);
+
+      if (!hasPermission) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied. Insufficient permissions.',
+        });
+      }
+
+      next();
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        message: 'Error checking permissions',
       });
     }
   };

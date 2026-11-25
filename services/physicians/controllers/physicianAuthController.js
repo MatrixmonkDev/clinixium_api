@@ -19,6 +19,7 @@ import RefreshTokenService from '../../../services/refreshTokenService.js';
 import LoginActivityService from '../../../services/loginActivityService.js';
 import { setRefreshCookie } from '../../../utils/refreshCookie.js';
 import { getRequestInfo } from '../../../utils/requestInfo.js';
+import { getDeviceInfo } from '../../../utils/deviceInfo.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 import pool from '../../../config/database.js';
 
@@ -28,6 +29,7 @@ class PhysicianAuthController {
     try {
       const { email, password, first_name, last_name } = req.body;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const existingPhysician = await Physician.findByEmail(email);
       if (existingPhysician) {
@@ -58,7 +60,7 @@ class PhysicianAuthController {
         userType: 'physician',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('P', physicianId, ip, browser, 'success');
@@ -86,6 +88,7 @@ class PhysicianAuthController {
     try {
       const { email, password } = req.body;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const physician = await Physician.findByEmail(email);
       if (!physician) {
@@ -162,7 +165,7 @@ class PhysicianAuthController {
         userType: 'physician',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physician.id, 'physician');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(physician.id, 'physician', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('P', physician.id, ip, browser, 'success');
@@ -200,6 +203,7 @@ class PhysicianAuthController {
       const { two_factor_code } = req.body;
       const physicianId = req.user.id;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const physician = await Physician.findById(physicianId);
       if (!physician) {
@@ -261,7 +265,7 @@ class PhysicianAuthController {
         userType: 'physician',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('P', physicianId, ip, browser, 'success');

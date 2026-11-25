@@ -1,5 +1,6 @@
 import express from 'express';
 import AdminController from '../controllers/adminController.js';
+import Admin from '../models/Admin.js';
 import { validate, simpleChangePasswordSchema, staffUpdateProfileSchema } from '../../../utils/validators.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
 import medicalDepartmentRoutes from './medicalDepartmentRoutes.js';
@@ -9,6 +10,26 @@ import imagingModalityRoutes from './imagingModalityRoutes.js';
 import aiAnnotationExperienceRoutes from './aiAnnotationExperienceRoutes.js';
 
 const router = express.Router();
+
+router.get('/me', authMiddleware(['admin']), async (req, res, next) => {
+  try {
+    const adminId = req.user.id;
+    const admin = await Admin.getPublicProfile(adminId);
+    const roles = await Admin.getRoles(adminId);
+    const permissions = await Admin.getAllPermissions(adminId);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...admin,
+        roles,
+        permissions
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get('/profile', authMiddleware(['admin']), AdminController.getProfile);
 router.put('/profile', authMiddleware(['admin']), validate(staffUpdateProfileSchema), AdminController.updateProfile);

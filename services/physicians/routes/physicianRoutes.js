@@ -1,5 +1,6 @@
 import express from 'express';
 import PhysicianController from '../controllers/physicianController.js';
+import SessionController from '../controllers/SessionController.js';
 import { validate, updateProfileSchema, changePasswordSchema } from '../../../utils/validators.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
 
@@ -16,5 +17,10 @@ router.post('/change-password', authMiddleware(['physician']), validate(changePa
 
 // Get login history (protected - physicians only)
 router.get('/login-history', authMiddleware(['physician']), PhysicianController.getLoginHistory);
+
+// Session management routes
+router.get('/sessions', authMiddleware(['physician']), SessionController.getActiveSessions);
+router.delete('/sessions/:sessionId', authMiddleware(['physician']), SessionController.revokeSession);
+router.post('/sessions/revoke-others', authMiddleware(['physician']), SessionController.revokeOtherSessions);
 
 export default router;

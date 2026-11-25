@@ -5,6 +5,7 @@ import LoginActivityService from '../../../services/loginActivityService.js';
 import TwoFactorService from '../../../services/twoFactorService.js';
 import { setRefreshCookie } from '../../../utils/refreshCookie.js';
 import { getRequestInfo } from '../../../utils/requestInfo.js';
+import { getDeviceInfo } from '../../../utils/deviceInfo.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 
 class AdminAuthController {
@@ -12,6 +13,7 @@ class AdminAuthController {
     try {
       const { email, password, user_name, user_mname, user_lname } = req.body;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const existingAdmin = await Admin.findByEmail(email);
       if (existingAdmin) {
@@ -42,7 +44,7 @@ class AdminAuthController {
         userType: 'admin',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('A', adminId, ip, browser, 'success');
@@ -71,6 +73,7 @@ class AdminAuthController {
     try {
       const { email, password } = req.body;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const admin = await Admin.findByEmail(email);
       if (!admin) {
@@ -137,11 +140,14 @@ class AdminAuthController {
         userType: 'admin',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(admin.id, 'admin');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(admin.id, 'admin', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('A', admin.id, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('A', admin.id, ip);
+
+      const roles = await Admin.getRoles(admin.id);
+      const permissions = await Admin.getAllPermissions(admin.id);
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const thumbnail = admin.thumbnail ? `${baseUrl}${admin.thumbnail}` : null;
@@ -160,6 +166,8 @@ class AdminAuthController {
             user_lname: admin.user_lname,
             thumbnail,
             user_email: admin.user_email,
+            roles,
+            permissions,
           },
         },
       });
@@ -173,6 +181,7 @@ class AdminAuthController {
       const { two_factor_code } = req.body;
       const adminId = req.user.id;
       const { ip, browser } = getRequestInfo(req);
+      const deviceInfo = await getDeviceInfo(req);
 
       const admin = await Admin.findById(adminId);
       if (!admin) {
@@ -224,11 +233,14 @@ class AdminAuthController {
         userType: 'admin',
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin');
+      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
       setRefreshCookie(res, refreshToken);
 
       await LoginActivityService.logLoginAttempt('A', adminId, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('A', adminId, ip);
+
+      const roles = await Admin.getRoles(adminId);
+      const permissions = await Admin.getAllPermissions(adminId);
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const thumbnail = admin.thumbnail ? `${baseUrl}${admin.thumbnail}` : null;
@@ -247,6 +259,8 @@ class AdminAuthController {
             user_lname: admin.user_lname,
             thumbnail,
             user_email: admin.user_email,
+            roles,
+            permissions,
           },
         },
       });

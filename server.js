@@ -13,13 +13,19 @@ import adminRoutes from './services/admin/routes/adminRoutes.js';
 import adminAuthRoutes from './services/admin/routes/adminAuthRoutes.js';
 import adminBlockingRoutes from './services/admin/routes/adminBlockingRoutes.js';
 import formRoutes from './services/admin/routes/formRoutes.js';
+import roleRoutes from './services/admin/routes/roleRoutes.js';
+import moduleRoutes from './services/admin/routes/moduleRoutes.js';
+import permissionRoutes from './services/admin/routes/permissionRoutes.js';
+import staffRoutes from './services/admin/routes/staffRoutes.js';
 import developerRoutes from './services/developer/routes/developerRoutes.js';
 import developerAuthRoutes from './services/developer/routes/developerAuthRoutes.js';
 import developerFormRoutes from './services/developer/routes/formRoutes.js';
 import developerKasmRoutes from './services/developer/routes/kasmRoutes.js';
 import uploadRoutes from './services/shared/routes/uploadRoutes.js';
 import optionsRoutes from './services/shared/routes/optionsRoutes.js';
+import profileUpdateRoutes from './services/shared/routes/profileUpdateRoutes.js';
 import webhookRoutes from './services/webhooks/routes/webhookRoutes.js';
+import profileApprovalRoutes from './services/admin/routes/profileApprovalRoutes.js';
 import { testDbConnection } from './config/database.js';
 
 dotenv.config();
@@ -58,12 +64,18 @@ app.use('/api/admin/auth', adminAuthRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/admin', adminBlockingRoutes);
 app.use('/api/admin/forms', formRoutes);
+app.use('/api/admin/roles', roleRoutes);
+app.use('/api/admin/modules', moduleRoutes);
+app.use('/api/admin/permissions', permissionRoutes);
+app.use('/api/admin/staff', staffRoutes);
 app.use('/api/developer/kasm', developerKasmRoutes);
 app.use('/api/developer/auth', developerAuthRoutes);
 app.use('/api/developer', developerRoutes);
 app.use('/api/developer/forms', developerFormRoutes);
 app.use('/api', uploadRoutes);
 app.use('/api', optionsRoutes);
+app.use('/api', profileUpdateRoutes);
+app.use('/api/admin', profileApprovalRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

@@ -81,12 +81,66 @@ const updateProfileSchema = Joi.object({
   npi_number: Joi.string().length(10),
   board_certified: Joi.boolean(),
   profile_photo_upload_id: Joi.number().integer().allow(null),
+  // Onboarding-related fields (all optional for edit profile)
+  primary_department_id: Joi.number().integer().allow(null),
+  category_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  sub_sub_category_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  practice_setting_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  imaging_modalities: Joi.array().items(
+    Joi.object({
+      imaging_modality_id: Joi.number().integer().allow(null),
+      other_modality: Joi.string().allow('', null),
+    }).or('imaging_modality_id', 'other_modality')
+  ).allow(null),
+  ai_annotation_experience_id: Joi.number().integer().allow(null),
+  medical_licenses: Joi.array().items(
+    Joi.object({
+      license_number: Joi.string().min(5).max(100),
+      state: Joi.string().min(2).max(100),
+      expiry_date: Joi.date().iso(),
+    })
+  ).allow(null),
+  medical_license_upload_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  board_certification_upload_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  identity_document_upload_ids: Joi.array().items(Joi.number().integer()).allow(null),
+  selfie_upload_id: Joi.number().integer().allow(null),
 });
 
 const staffUpdateProfileSchema = Joi.object({
   user_name: Joi.string().min(2).max(100),
   user_mname: Joi.string().max(100).allow('', null),
   user_lname: Joi.string().max(100).allow('', null),
+  thumbnail_upload_id: Joi.number().integer().allow(null),
+});
+
+const developerUpdateProfileSchema = Joi.object({
+  // Step 1: Organization Details
+  legal_organization_name: Joi.string().min(2).max(255).allow('', null),
+  organization_type: Joi.string().min(2).max(100).allow('', null),
+  organization_website: Joi.string().uri().allow('', null),
+  business_registration_number: Joi.string().max(100).allow('', null),
+  country_id: Joi.number().integer().allow(null),
+  street_address: Joi.string().min(5).max(255).allow('', null),
+  city: Joi.string().min(2).max(100).allow('', null),
+  state: Joi.string().min(2).max(100).allow('', null),
+  zip_code: Joi.string().min(3).max(20).allow('', null),
+  // Step 2: Representative Details
+  first_name: Joi.string().min(2).max(100).allow('', null),
+  last_name: Joi.string().min(2).max(100).allow('', null),
+  email: Joi.string().email().allow('', null),
+  phone_number: Joi.string().max(20).allow('', null),
+  country_code_id: Joi.number().integer().allow(null),
+  role: Joi.string().min(2).max(100).allow('', null),
+  // Step 4: Billing Details
+  billing_email: Joi.string().email().allow('', null),
+  billing_phone: Joi.string().max(20).allow('', null),
+  billing_address: Joi.string().min(5).max(255).allow('', null),
+  billing_city: Joi.string().min(2).max(100).allow('', null),
+  billing_state: Joi.string().min(2).max(100).allow('', null),
+  billing_zip_code: Joi.string().min(3).max(20).allow('', null),
+  billing_country_id: Joi.number().integer().allow(null),
+  tax_id: Joi.string().max(100).allow('', null),
+  // Thumbnail
   thumbnail_upload_id: Joi.number().integer().allow(null),
 });
 
@@ -408,6 +462,7 @@ export {
   staffRegisterSchema,
   updateProfileSchema,
   staffUpdateProfileSchema,
+  developerUpdateProfileSchema,
   changePasswordSchema,
   simpleChangePasswordSchema,
   twoFactorSetupSchema,
