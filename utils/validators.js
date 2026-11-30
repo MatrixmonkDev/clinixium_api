@@ -114,6 +114,10 @@ const staffUpdateProfileSchema = Joi.object({
 });
 
 const developerUpdateProfileSchema = Joi.object({
+  // Main Account Name (developer_mst table)
+  user_name: Joi.string().min(2).max(100).allow('', null),
+  user_mname: Joi.string().max(100).allow('', null),
+  user_lname: Joi.string().max(100).allow('', null),
   // Step 1: Organization Details
   legal_organization_name: Joi.string().min(2).max(255).allow('', null),
   organization_type: Joi.string().min(2).max(100).allow('', null),

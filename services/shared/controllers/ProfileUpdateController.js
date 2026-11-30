@@ -18,6 +18,22 @@ class ProfileUpdateController {
       for (const item of items) {
         const enrichedItem = { ...item };
 
+        // If this is a user_uploads record (has url field), add full URL
+        if (item.url) {
+          enrichedItem.upload_url = `${baseUrl}${item.url}`;
+        }
+
+        // If this has upload_id, fetch the upload record and add URL
+        if (item.upload_id) {
+          const [upload] = await pool.execute(
+            'SELECT url FROM user_uploads WHERE id = ?',
+            [item.upload_id]
+          );
+          if (upload[0]) {
+            enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+          }
+        }
+
         // Department ID -> add department name
         if (item.medical_department_id) {
           const [dept] = await pool.execute(
@@ -83,6 +99,11 @@ class ProfileUpdateController {
       if (!obj || typeof obj !== 'object') return obj;
 
       const enriched = { ...obj };
+
+      // If this is a user_uploads record (has url field), add full URL
+      if (obj.url) {
+        enriched.upload_url = `${baseUrl}${obj.url}`;
+      }
 
       // Upload IDs -> add full URL
       if (obj.upload_id) {
@@ -337,15 +358,61 @@ class ProfileUpdateController {
       // Convert userType to database enum value
       const user_type = userType === 'physician' ? 'P' : userType === 'developer' ? 'D' : userType;
       const user_id = id;
-      
+
       const pendingRequests = await ProfileChangeAuditLog.getUserPendingRequests(user_type, user_id);
 
       // Enrich data with names and URLs
       const enrichedRequests = [];
       for (const request of pendingRequests) {
         const enrichedRequest = { ...request };
-        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
-        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+
+        // Parse JSON fields if they are strings
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        const newData = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
+        const changedFields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(oldData, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(newData, request.table_name);
+
+        // Enrich changed_fields array_data for upload tables
+        if (changedFields && changedFields.array_data) {
+          const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+          // Enrich old array data
+          if (changedFields.array_data.old && Array.isArray(changedFields.array_data.old)) {
+            const enrichedOldArray = [];
+            for (const item of changedFields.array_data.old) {
+              const enrichedItem = { ...item };
+              if (item.url) {
+                enrichedItem.upload_url = `${baseUrl}${item.url}`;
+              }
+              enrichedOldArray.push(enrichedItem);
+            }
+            changedFields.array_data.old = enrichedOldArray;
+          }
+
+          // Enrich new array data (for upload tables with upload_id)
+          if (changedFields.array_data.new && Array.isArray(changedFields.array_data.new)) {
+            const enrichedNewArray = [];
+            for (const item of changedFields.array_data.new) {
+              const enrichedItem = { ...item };
+              if (item.upload_id) {
+                const [upload] = await pool.execute(
+                  'SELECT url FROM user_uploads WHERE id = ?',
+                  [item.upload_id]
+                );
+                if (upload[0]) {
+                  enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+                }
+              }
+              enrichedNewArray.push(enrichedItem);
+            }
+            changedFields.array_data.new = enrichedNewArray;
+          }
+
+          enrichedRequest.changed_fields = changedFields;
+        }
+
         enrichedRequests.push(enrichedRequest);
       }
 
@@ -368,15 +435,61 @@ class ProfileUpdateController {
       const user_type = userType === 'physician' ? 'P' : userType === 'developer' ? 'D' : userType;
       const user_id = id;
       const limit = parseInt(req.query.limit) || 20;
-      
+
       const history = await ProfileChangeAuditLog.getUserHistory(user_type, user_id, limit);
 
       // Enrich data with names and URLs
       const enrichedHistory = [];
       for (const request of history) {
         const enrichedRequest = { ...request };
-        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
-        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+
+        // Parse JSON fields if they are strings
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        const newData = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
+        const changedFields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(oldData, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(newData, request.table_name);
+
+        // Enrich changed_fields array_data for upload tables
+        if (changedFields && changedFields.array_data) {
+          const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+          // Enrich old array data
+          if (changedFields.array_data.old && Array.isArray(changedFields.array_data.old)) {
+            const enrichedOldArray = [];
+            for (const item of changedFields.array_data.old) {
+              const enrichedItem = { ...item };
+              if (item.url) {
+                enrichedItem.upload_url = `${baseUrl}${item.url}`;
+              }
+              enrichedOldArray.push(enrichedItem);
+            }
+            changedFields.array_data.old = enrichedOldArray;
+          }
+
+          // Enrich new array data (for upload tables with upload_id)
+          if (changedFields.array_data.new && Array.isArray(changedFields.array_data.new)) {
+            const enrichedNewArray = [];
+            for (const item of changedFields.array_data.new) {
+              const enrichedItem = { ...item };
+              if (item.upload_id) {
+                const [upload] = await pool.execute(
+                  'SELECT url FROM user_uploads WHERE id = ?',
+                  [item.upload_id]
+                );
+                if (upload[0]) {
+                  enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+                }
+              }
+              enrichedNewArray.push(enrichedItem);
+            }
+            changedFields.array_data.new = enrichedNewArray;
+          }
+
+          enrichedRequest.changed_fields = changedFields;
+        }
+
         enrichedHistory.push(enrichedRequest);
       }
 
@@ -433,8 +546,31 @@ class ProfileUpdateController {
         });
       }
 
-      // Update has_pending_updates flag only for main profile tables
-      if (request.table_name === 'physicians' || request.table_name === 'developer_mst') {
+      // For document upload requests, ensure old uploads remain active
+      if (request.table_name.startsWith('user_uploads_')) {
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        
+        // Set old uploads status back to 1 (keep them active)
+        if (Array.isArray(oldData) && oldData.length > 0) {
+          for (const oldUpload of oldData) {
+            if (oldUpload.id) {
+              await pool.execute(
+                'UPDATE user_uploads SET status = 1 WHERE id = ?',
+                [oldUpload.id]
+              );
+            }
+          }
+        } else if (oldData && oldData.id) {
+          await pool.execute(
+            'UPDATE user_uploads SET status = 1 WHERE id = ?',
+            [oldData.id]
+          );
+        }
+      }
+
+      // Update has_pending_updates flag - check if any pending requests remain
+      const remainingPending = await ProfileChangeAuditLog.getUserPendingRequests(user_type, user_id);
+      if (remainingPending.length === 0) {
         await ProfileChangeAuditLog.updateHasPendingFlag(user_type, user_id, false);
       }
 
@@ -452,11 +588,6 @@ class ProfileUpdateController {
    */
   static async applyApprovedChanges(logEntry) {
     const { table_name, user_id, new_data, old_data } = logEntry;
-    
-    // Skip upload tracking tables (they don't need DB updates)
-    if (table_name.startsWith('user_uploads_')) {
-      return;
-    }
     
     // Check if this is a main profile table or a document table
     if (table_name === 'physicians' || table_name === 'developer_mst') {
@@ -487,8 +618,14 @@ class ProfileUpdateController {
       if (table_name === 'physician_ai_experiences') {
         // Single record update/insert for AI experience
         const excludedFields = ['id', 'created_at', 'updated_at'];
-        
-        if (old_data && old_data.id) {
+
+        // Check if a record exists in the database for this physician
+        const [existingRecord] = await pool.execute(
+          `SELECT * FROM ${table_name} WHERE physician_id = ?`,
+          [user_id]
+        );
+
+        if (existingRecord && existingRecord.length > 0) {
           // UPDATE existing AI experience
           const fields = [];
           const values = [];
@@ -501,7 +638,7 @@ class ProfileUpdateController {
 
           if (fields.length === 0) return;
 
-          values.push(old_data.id);
+          values.push(existingRecord[0].id);
           const query = `UPDATE ${table_name} SET ${fields.join(', ')} WHERE id = ?`;
           await pool.execute(query, values);
         } else {
@@ -611,10 +748,97 @@ class ProfileUpdateController {
         }
       }
     } else if (table_name.startsWith('user_uploads_')) {
-      // Upload document updates - These are just for tracking, actual files are already uploaded
-      // The upload IDs reference existing files in user_uploads table
-      // We don't need to apply any changes to the database for these
-      // They are just audit records for which files were submitted
+      // Upload document updates - Handle document verification
+      const { getCurrentTimestampString } = (await import('../../../utils/timestamp.js'));
+      const now = getCurrentTimestampString();
+      const adminId = logEntry.reviewed_by || 0;
+
+      // Parse old_data if it's a string
+      const parsedOldData = typeof old_data === 'string' ? JSON.parse(old_data) : old_data;
+      const parsedNewData = typeof new_data === 'string' ? JSON.parse(new_data) : new_data;
+
+      // LOGGING: Log old and new data IDs
+      console.log('=== UPLOAD APPROVAL LOGGING ===');
+      console.log('Table:', table_name);
+      console.log('User ID:', user_id);
+      console.log('Admin ID:', adminId);
+
+      // Extract old upload IDs for logging
+      const oldUploadIds = [];
+      if (Array.isArray(parsedOldData)) {
+        for (const oldUpload of parsedOldData) {
+          if (oldUpload.id) {
+            oldUploadIds.push(oldUpload.id);
+          }
+        }
+      } else if (parsedOldData && parsedOldData.id) {
+        oldUploadIds.push(parsedOldData.id);
+      }
+      console.log('OLD Upload IDs (from DB):', oldUploadIds);
+
+      // Extract new upload IDs
+      const newUploadIds = new Set();
+      if (Array.isArray(parsedNewData)) {
+        for (const newUpload of parsedNewData) {
+          if (newUpload.upload_id) {
+            newUploadIds.add(newUpload.upload_id);
+          }
+        }
+      } else if (parsedNewData && parsedNewData.upload_id) {
+        newUploadIds.add(parsedNewData.upload_id);
+      }
+      console.log('NEW Upload IDs (from request):', Array.from(newUploadIds));
+
+      // Set old uploads status to 0 (but skip uploads that are in new_data)
+      const deactivatedIds = [];
+      if (Array.isArray(parsedOldData) && parsedOldData.length > 0) {
+        for (const oldUpload of parsedOldData) {
+          if (oldUpload.id && !newUploadIds.has(oldUpload.id)) {
+            console.log(`Deactivating old upload ID: ${oldUpload.id}`);
+            await pool.execute(
+              'UPDATE user_uploads SET status = 0 WHERE id = ?',
+              [oldUpload.id]
+            );
+            deactivatedIds.push(oldUpload.id);
+          }
+        }
+      } else if (parsedOldData && parsedOldData.id && !newUploadIds.has(parsedOldData.id)) {
+        console.log(`Deactivating old upload ID: ${parsedOldData.id}`);
+        await pool.execute(
+          'UPDATE user_uploads SET status = 0 WHERE id = ?',
+          [parsedOldData.id]
+        );
+        deactivatedIds.push(parsedOldData.id);
+      }
+      console.log('Deactivated Upload IDs:', deactivatedIds);
+
+      // Set new uploads is_verified = 1, verified_at, verified_by
+      const verifiedIds = [];
+      if (Array.isArray(parsedNewData) && parsedNewData.length > 0) {
+        for (const newUpload of parsedNewData) {
+          if (newUpload.upload_id) {
+            console.log(`Verifying new upload ID: ${newUpload.upload_id}`);
+            await pool.execute(
+              `UPDATE user_uploads
+               SET is_verified = 1, verified_at = ?, verified_by = ?, status = 1
+               WHERE id = ?`,
+              [now, adminId, newUpload.upload_id]
+            );
+            verifiedIds.push(newUpload.upload_id);
+          }
+        }
+      } else if (parsedNewData && parsedNewData.upload_id) {
+        console.log(`Verifying new upload ID: ${parsedNewData.upload_id}`);
+        await pool.execute(
+          `UPDATE user_uploads
+           SET is_verified = 1, verified_at = ?, verified_by = ?, status = 1
+           WHERE id = ?`,
+          [now, adminId, parsedNewData.upload_id]
+        );
+        verifiedIds.push(parsedNewData.upload_id);
+      }
+      console.log('Verified Upload IDs:', verifiedIds);
+      console.log('=== END UPLOAD APPROVAL LOGGING ===');
       return;
     } else {
       // Document tables - Handle INSERT or UPDATE
@@ -696,8 +920,54 @@ class ProfileUpdateController {
       const enrichedRequests = [];
       for (const request of pendingRequests) {
         const enrichedRequest = { ...request };
-        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
-        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+
+        // Parse JSON fields if they are strings
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        const newData = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
+        const changedFields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(oldData, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(newData, request.table_name);
+
+        // Enrich changed_fields array_data for upload tables
+        if (changedFields && changedFields.array_data) {
+          const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+          // Enrich old array data
+          if (changedFields.array_data.old && Array.isArray(changedFields.array_data.old)) {
+            const enrichedOldArray = [];
+            for (const item of changedFields.array_data.old) {
+              const enrichedItem = { ...item };
+              if (item.url) {
+                enrichedItem.upload_url = `${baseUrl}${item.url}`;
+              }
+              enrichedOldArray.push(enrichedItem);
+            }
+            changedFields.array_data.old = enrichedOldArray;
+          }
+
+          // Enrich new array data (for upload tables with upload_id)
+          if (changedFields.array_data.new && Array.isArray(changedFields.array_data.new)) {
+            const enrichedNewArray = [];
+            for (const item of changedFields.array_data.new) {
+              const enrichedItem = { ...item };
+              if (item.upload_id) {
+                const [upload] = await pool.execute(
+                  'SELECT url FROM user_uploads WHERE id = ?',
+                  [item.upload_id]
+                );
+                if (upload[0]) {
+                  enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+                }
+              }
+              enrichedNewArray.push(enrichedItem);
+            }
+            changedFields.array_data.new = enrichedNewArray;
+          }
+
+          enrichedRequest.changed_fields = changedFields;
+        }
+
         enrichedRequests.push(enrichedRequest);
       }
 
@@ -727,13 +997,52 @@ class ProfileUpdateController {
       }
 
       // Parse JSON fields
-      request.old_data = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
-      request.new_data = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
-      request.changed_fields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+      const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+      const newData = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
+      const changedFields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
 
       // Enrich data with names and URLs
-      request.old_data = await ProfileUpdateController.enrichAuditData(request.old_data, request.table_name);
-      request.new_data = await ProfileUpdateController.enrichAuditData(request.new_data, request.table_name);
+      request.old_data = await ProfileUpdateController.enrichAuditData(oldData, request.table_name);
+      request.new_data = await ProfileUpdateController.enrichAuditData(newData, request.table_name);
+
+      // Enrich changed_fields array_data for upload tables
+      if (changedFields && changedFields.array_data) {
+        const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+        // Enrich old array data
+        if (changedFields.array_data.old && Array.isArray(changedFields.array_data.old)) {
+          const enrichedOldArray = [];
+          for (const item of changedFields.array_data.old) {
+            const enrichedItem = { ...item };
+            if (item.url) {
+              enrichedItem.upload_url = `${baseUrl}${item.url}`;
+            }
+            enrichedOldArray.push(enrichedItem);
+          }
+          changedFields.array_data.old = enrichedOldArray;
+        }
+
+        // Enrich new array data (for upload tables with upload_id)
+        if (changedFields.array_data.new && Array.isArray(changedFields.array_data.new)) {
+          const enrichedNewArray = [];
+          for (const item of changedFields.array_data.new) {
+            const enrichedItem = { ...item };
+            if (item.upload_id) {
+              const [upload] = await pool.execute(
+                'SELECT url FROM user_uploads WHERE id = ?',
+                [item.upload_id]
+              );
+              if (upload[0]) {
+                enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+              }
+            }
+            enrichedNewArray.push(enrichedItem);
+          }
+          changedFields.array_data.new = enrichedNewArray;
+        }
+
+        request.changed_fields = changedFields;
+      }
 
       res.status(200).json({
         success: true,
@@ -774,6 +1083,9 @@ class ProfileUpdateController {
       request.new_data = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
       request.changed_fields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
 
+      // Add adminId to request for document verification
+      request.reviewed_by = adminId;
+
       // Apply the changes to the actual table
       await ProfileUpdateController.applyApprovedChanges(request);
 
@@ -784,8 +1096,9 @@ class ProfileUpdateController {
         admin_notes,
       });
 
-      // Update has_pending_updates flag only for main profile tables
-      if (request.table_name === 'physicians' || request.table_name === 'developer_mst') {
+      // Update has_pending_updates flag - check if any pending requests remain
+      const remainingPending = await ProfileChangeAuditLog.getUserPendingRequests(request.user_type, request.user_id);
+      if (remainingPending.length === 0) {
         await ProfileChangeAuditLog.updateHasPendingFlag(request.user_type, request.user_id, false);
       }
 
@@ -823,6 +1136,28 @@ class ProfileUpdateController {
         });
       }
 
+      // For document upload requests, ensure old uploads remain active
+      if (request.table_name.startsWith('user_uploads_')) {
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        
+        // Set old uploads status back to 1 (keep them active)
+        if (Array.isArray(oldData) && oldData.length > 0) {
+          for (const oldUpload of oldData) {
+            if (oldUpload.id) {
+              await pool.execute(
+                'UPDATE user_uploads SET status = 1 WHERE id = ?',
+                [oldUpload.id]
+              );
+            }
+          }
+        } else if (oldData && oldData.id) {
+          await pool.execute(
+            'UPDATE user_uploads SET status = 1 WHERE id = ?',
+            [oldData.id]
+          );
+        }
+      }
+
       // Update the audit log
       await ProfileChangeAuditLog.updateStatus(id, {
         request_status: 'rejected',
@@ -831,8 +1166,9 @@ class ProfileUpdateController {
         reason_for_rejection,
       });
 
-      // Update has_pending_updates flag only for main profile tables
-      if (request.table_name === 'physicians' || request.table_name === 'developer_mst') {
+      // Update has_pending_updates flag - check if any pending requests remain
+      const remainingPending = await ProfileChangeAuditLog.getUserPendingRequests(request.user_type, request.user_id);
+      if (remainingPending.length === 0) {
         await ProfileChangeAuditLog.updateHasPendingFlag(request.user_type, request.user_id, false);
       }
 
@@ -855,6 +1191,88 @@ class ProfileUpdateController {
       res.status(200).json({
         success: true,
         data: stats,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Admin: Get user-specific statistics (pending, approved, rejected counts)
+   */
+  static async adminGetUserStatistics(req, res, next) {
+    try {
+      const { userType, userId } = req.params;
+
+      // Convert userType to database enum value
+      const user_type = userType === 'physician' ? 'P' : userType === 'developer' ? 'D' : userType;
+
+      const stats = await ProfileChangeAuditLog.getUserStatistics(user_type, userId);
+
+      // Also get user's requests with details
+      const userRequests = await ProfileChangeAuditLog.getUserHistory(user_type, userId, 100);
+
+      // Enrich data with names and URLs
+      const enrichedRequests = [];
+      for (const request of userRequests) {
+        const enrichedRequest = { ...request };
+
+        // Parse JSON fields if they are strings
+        const oldData = typeof request.old_data === 'string' ? JSON.parse(request.old_data) : request.old_data;
+        const newData = typeof request.new_data === 'string' ? JSON.parse(request.new_data) : request.new_data;
+        const changedFields = typeof request.changed_fields === 'string' ? JSON.parse(request.changed_fields) : request.changed_fields;
+
+        enrichedRequest.old_data = await ProfileUpdateController.enrichAuditData(oldData, request.table_name);
+        enrichedRequest.new_data = await ProfileUpdateController.enrichAuditData(newData, request.table_name);
+
+        // Enrich changed_fields array_data for upload tables
+        if (changedFields && changedFields.array_data) {
+          const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+          // Enrich old array data
+          if (changedFields.array_data.old && Array.isArray(changedFields.array_data.old)) {
+            const enrichedOldArray = [];
+            for (const item of changedFields.array_data.old) {
+              const enrichedItem = { ...item };
+              if (item.url) {
+                enrichedItem.upload_url = `${baseUrl}${item.url}`;
+              }
+              enrichedOldArray.push(enrichedItem);
+            }
+            changedFields.array_data.old = enrichedOldArray;
+          }
+
+          // Enrich new array data (for upload tables with upload_id)
+          if (changedFields.array_data.new && Array.isArray(changedFields.array_data.new)) {
+            const enrichedNewArray = [];
+            for (const item of changedFields.array_data.new) {
+              const enrichedItem = { ...item };
+              if (item.upload_id) {
+                const [upload] = await pool.execute(
+                  'SELECT url FROM user_uploads WHERE id = ?',
+                  [item.upload_id]
+                );
+                if (upload[0]) {
+                  enrichedItem.upload_url = `${baseUrl}${upload[0].url}`;
+                }
+              }
+              enrichedNewArray.push(enrichedItem);
+            }
+            changedFields.array_data.new = enrichedNewArray;
+          }
+
+          enrichedRequest.changed_fields = changedFields;
+        }
+
+        enrichedRequests.push(enrichedRequest);
+      }
+
+      res.status(200).json({
+        success: true,
+        data: {
+          statistics: stats,
+          requests: enrichedRequests,
+        },
       });
     } catch (error) {
       next(error);

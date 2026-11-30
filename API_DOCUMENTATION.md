@@ -998,6 +998,141 @@ PUT /api/admin/physicians/:physicianId/approve
 
 ---
 
+### Get Credential Expiry Dashboard
+```
+GET /api/admin/credential-expiry
+```
+**Auth:** Bearer Token (Admin)
+**Description:** Get physician credential expiry information for the admin dashboard. Supports multiple views to fetch different data sets.
+
+**Query Parameters:**
+- `view` (optional, default: 'summary') - What data to return:
+  - `summary` - Returns summary counts (expired, expiring in 7/30/90 days)
+  - `credentials` - Returns paginated list of physician credentials with filtering
+  - `upcoming` - Returns upcoming renewals (next 10 within 90 days)
+  - `reminders` - Returns recent reminder activity
+  - `all` - Returns all data sets
+
+**Additional Query Parameters (for view=credentials):**
+- `page` (optional, default: 1) - Page number
+- `limit` (optional, default: 20) - Items per page
+- `search` (optional) - Search by physician name, email, or license number
+- `state` (optional) - Filter by license state
+- `expiry_range` (optional) - Filter by expiry range:
+  - `expired` - Already expired credentials
+  - `7_days` - Expiring within 7 days
+  - `30_days` - Expiring within 30 days
+  - `90_days` - Expiring within 90 days
+
+**Response (view=summary):**
+```json
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "expired_credentials": 3,
+      "expiring_within_7_days": 5,
+      "expiring_within_30_days": 12,
+      "expiring_within_90_days": 27
+    }
+  }
+}
+```
+
+**Response (view=credentials):**
+```json
+{
+  "success": true,
+  "data": {
+    "credentials": {
+      "list": [
+        {
+          "physician_id": 1,
+          "physician_uuid": "7573b401-7c4a-437a-b932-ea1cc6128690",
+          "first_name": "Emily",
+          "last_name": "Carter",
+          "email": "emily@example.com",
+          "license_id": 1,
+          "license_number": "MD12345",
+          "state": "California",
+          "expiry_date": "2025-12-30T18:30:00.000Z",
+          "days_remaining": -330,
+          "access_status": "Expired",
+          "license_status": 1,
+          "credential_type": "Medical License",
+          "physician": {
+            "id": 1,
+            "uuid": "7573b401-7c4a-437a-b932-ea1cc6128690",
+            "name": "Emily Carter",
+            "email": "emily@example.com"
+          }
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 20,
+        "total": 50,
+        "totalPages": 3
+      }
+    }
+  }
+}
+```
+
+**Response (view=upcoming):**
+```json
+{
+  "success": true,
+  "data": {
+    "upcoming_renewals": [
+      {
+        "physician_id": 2,
+        "first_name": "John",
+        "last_name": "Smith",
+        "license_number": "MD67890",
+        "state": "New York",
+        "expiry_date": "2027-01-15T18:30:00.000Z",
+        "days_remaining": 45,
+        "physician_name": "John Smith",
+        "credential_type": "Medical License"
+      }
+    ]
+  }
+}
+```
+
+**Response (view=all):**
+```json
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "expired_credentials": 3,
+      "expiring_within_7_days": 5,
+      "expiring_within_30_days": 12,
+      "expiring_within_90_days": 27
+    },
+    "credentials": {
+      "list": [...],
+      "pagination": {...}
+    },
+    "upcoming_renewals": [...],
+    "reminder_activity": [...]
+  }
+}
+```
+
+**Examples:**
+- Get summary: `GET /api/admin/credential-expiry?view=summary`
+- Get credentials list: `GET /api/admin/credential-expiry?view=credentials&page=1&limit=20`
+- Filter by state: `GET /api/admin/credential-expiry?view=credentials&state=California`
+- Filter by expiry range: `GET /api/admin/credential-expiry?view=credentials&expiry_range=expired`
+- Search credentials: `GET /api/admin/credential-expiry?view=credentials&search=Emily`
+- Get upcoming renewals: `GET /api/admin/credential-expiry?view=upcoming`
+- Get all data: `GET /api/admin/credential-expiry?view=all`
+
+---
+
 ## 1. Medical Departments (Primary Speciality)
 
 ### Get All Medical Departments
@@ -1478,7 +1613,8 @@ These tables are fixed and seeded via SQL migrations:
 | Imaging Modalities | 5 | ✅ | Imaging modality options |
 | AI Annotation Experiences | 5 | ✅ | AI experience levels |
 | Physician Management | 2 | ✅ | Get physicians list (with status filter), get physician details (with onboarding + login history), approve/reject |
-| **Admin Total** | **30** | ✅ | Complete admin management |
+| Credential Expiry | 1 | ✅ | Monitor physician credential expiry with dashboard views |
+| **Admin Total** | **32** | ✅ | Complete admin management |
 
 ### Physician APIs
 

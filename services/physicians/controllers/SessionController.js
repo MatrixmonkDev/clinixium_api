@@ -10,9 +10,13 @@ class SessionController {
 
       const sessions = await RefreshTokenService.getActiveSessions(userId, userType);
 
-      const currentSessionData = currentRefreshToken 
-        ? await RefreshTokenService.getSessionByToken(currentRefreshToken)
-        : null;
+      let currentSessionId = null;
+      if (currentRefreshToken) {
+        const currentSessionData = await RefreshTokenService.getSessionByToken(currentRefreshToken);
+        if (currentSessionData) {
+          currentSessionId = currentSessionData.session_id;
+        }
+      }
 
       res.status(200).json({
         success: true,
@@ -25,7 +29,7 @@ class SessionController {
           ipAddress: s.ip_address,
           lastActive: s.last_active_at,
           createdAt: s.created_at,
-          isCurrent: currentSessionData && currentSessionData.session_id === s.session_id
+          isCurrent: currentSessionId === s.session_id
         }))
       });
     } catch (error) {

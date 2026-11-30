@@ -1,6 +1,8 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
+import pool from '../config/database.js';
+import { getCurrentTimestampString } from '../utils/timestamp.js';
 
 class AuthService {
   static async hashPassword(password) {
@@ -12,10 +14,35 @@ class AuthService {
     return await bcrypt.compare(password, hash);
   }
 
-  static generateAccessToken(payload) {
-    return jwt.sign(payload, process.env.JWT_SECRET, {
+  static async generateAccessToken(payload) {
+    const token = jwt.sign(payload, process.env.JWT_SECRET, {
       expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
     });
+    
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+    const now = getCurrentTimestampString();
+    
+    // Store access token in database for revocation
+    const query = `
+      INSERT INTO access_tokens 
+      (user_id, user_type, session_id, token, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `;
+    
+    try {
+      await pool.execute(query, [
+        payload.id,
+        payload.userType,
+        payload.sessionId || 'unknown',
+        token,
+        expiresAt,
+        now
+      ]);
+    } catch (error) {
+      // Continue even if storage fails
+    }
+    
+    return token;
   }
 
   static generateToken(payload, expiresIn = null) {

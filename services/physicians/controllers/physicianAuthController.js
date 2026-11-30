@@ -23,6 +23,10 @@ import { getDeviceInfo } from '../../../utils/deviceInfo.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 import pool from '../../../config/database.js';
 
+// Uncomment when NPI verification is enabled
+import { addVerificationJob } from '../../../services/verification/queue/verificationQueue.js';
+import { VERIFICATION_TYPES } from '../../../services/verification/types/verificationTypes.js';
+
 class PhysicianAuthController {
   // Register - Simple: only email, password, first_name, last_name
   static async register(req, res, next) {
@@ -53,15 +57,17 @@ class PhysicianAuthController {
         language: 'en',
       });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: physicianId,
         uuid,
         email,
         userType: 'physician',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('P', physicianId, ip, browser, 'success');
 
@@ -158,15 +164,17 @@ class PhysicianAuthController {
       await Physician.updateLoginAttempts(physician.id, 0, null);
       await Physician.update(physician.id, { last_login_at: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(physician.id, 'physician', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: physician.id,
         uuid: physician.uuid,
         email: physician.email,
         userType: 'physician',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physician.id, 'physician', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('P', physician.id, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('P', physician.id, ip);
@@ -258,15 +266,17 @@ class PhysicianAuthController {
       await Physician.updateLoginAttempts(physicianId, 0, null);
       await Physician.update(physicianId, { last_login_at: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: physician.id,
         uuid: physician.uuid,
         email: physician.email,
         userType: 'physician',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(physicianId, 'physician', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('P', physicianId, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('P', physicianId, ip);
@@ -489,14 +499,14 @@ class PhysicianAuthController {
         const [step3LicenseDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
         const [step3BoardDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
@@ -509,14 +519,14 @@ class PhysicianAuthController {
         const [step4IdentityDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
         const [step4Selfie] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
@@ -530,7 +540,7 @@ class PhysicianAuthController {
           `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
+          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
         );
@@ -892,6 +902,30 @@ class PhysicianAuthController {
         [npi_number, physicianId]
       );
 
+      // ============================================
+      // NPI VERIFICATION - COMMENTED OUT FOR NOW
+      // Uncomment this when you want to enable NPI verification
+      // ============================================
+
+      // // Set NPI verification status to pending
+      await connection.execute(
+        'UPDATE physicians SET npi_verification_status = ? WHERE id = ?',
+        ['pending', physicianId]
+      );
+
+      // // Add NPI verification job to queue
+      await addVerificationJob(VERIFICATION_TYPES.NPI, {
+        physicianId,
+        npiNumber: npi_number
+      }, {
+        priority: 1,
+        delay: 1000
+      });
+
+      // ============================================
+      // END NPI VERIFICATION
+      // ============================================
+
       // Delete existing medical licenses for this physician
       await connection.execute(
         'DELETE FROM physician_medical_licenses WHERE physician_id = ?',
@@ -1139,13 +1173,8 @@ class PhysicianAuthController {
     try {
       const physicianId = req.user.id;
 
-      // Get the base URL for return URL
-      const protocol = req.protocol;
-      const host = req.get('host');
-      const baseUrl = `${protocol}://${host}`;
-
-      // Return URL after verification completes
-      const returnUrl = `${baseUrl}/physician/onboarding/step4-stripe-callback`;
+      // Return URL after verification completes (Frontend URL)
+      const returnUrl = 'https://dev.clinixium.ai/security/step-4';
 
       // Create Stripe verification session
       const verificationSession = await StripeService.createVerificationSession(

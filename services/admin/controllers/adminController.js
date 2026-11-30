@@ -548,6 +548,17 @@ class AdminController {
         updateData.approved_at = getCurrentTimestampString();
         updateData.reviewed_by = req.user.id;
         updateData.is_approved = 1;
+
+        // Set is_verified, verified_at, verified_by for all physician documents
+        const now = getCurrentTimestampString();
+        const adminId = req.user.id;
+
+        await pool.execute(
+          `UPDATE user_uploads
+           SET is_verified = 1, verified_at = ?, verified_by = ?
+           WHERE user_id = ? AND user_type = 'P' AND status = 1`,
+          [now, adminId, physicianId]
+        );
       }
 
       await Physician.update(physicianId, updateData);
@@ -757,6 +768,17 @@ class AdminController {
         updateData.approved_at = getCurrentTimestampString();
         updateData.reviewed_by = req.user.id;
         updateData.is_approved = 1;
+
+        // Set is_verified, verified_at, verified_by for all developer documents
+        const now = getCurrentTimestampString();
+        const adminId = req.user.id;
+
+        await pool.execute(
+          `UPDATE user_uploads
+           SET is_verified = 1, verified_at = ?, verified_by = ?
+           WHERE user_id = ? AND user_type = 'D' AND status = 1`,
+          [now, adminId, developerId]
+        );
       }
 
       await Developer.update(developerId, updateData);
@@ -768,6 +790,184 @@ class AdminController {
         message: status === '1' ? 'Developer approved successfully' : 'Developer rejected successfully',
         data: developer,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getCredentialExpiryDashboard(req, res, next) {
+    try {
+      const { view, page, limit, search, state, expiry_range } = req.query;
+
+      // Auto-detect view based on parameters
+      let actualView = view;
+      if (!actualView && (page || limit || search || state || expiry_range)) {
+        actualView = 'credentials';
+      } else if (!actualView) {
+        actualView = 'summary';
+      }
+
+      const connection = await pool.getConnection();
+      console.log("test");
+
+      try {
+        const response = {
+          success: true,
+          data: {}
+        };
+
+        if (actualView === 'summary' || actualView === 'all') {
+          // Get summary counts
+          const [summary] = await connection.execute(`
+            SELECT
+              SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) < 0 THEN 1 ELSE 0 END) as expired_count,
+              SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) >= 0 AND DATEDIFF(expiry_date, CURDATE()) <= 7 THEN 1 ELSE 0 END) as expiring_7_days,
+              SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) > 7 AND DATEDIFF(expiry_date, CURDATE()) <= 30 THEN 1 ELSE 0 END) as expiring_30_days,
+              SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) > 30 AND DATEDIFF(expiry_date, CURDATE()) <= 90 THEN 1 ELSE 0 END) as expiring_90_days
+            FROM physician_medical_licenses
+            WHERE status = 1
+          `);
+
+          response.data.summary = {
+            expired_credentials: summary[0].expired_count || 0,
+            expiring_within_7_days: summary[0].expiring_7_days || 0,
+            expiring_within_30_days: summary[0].expiring_30_days || 0,
+            expiring_within_90_days: summary[0].expiring_90_days || 0
+          };
+        }
+
+        if (actualView === 'credentials' || actualView === 'all') {
+          const { page = 1, limit = 20, search = '', state, expiry_range } = req.query;
+          const offset = (page - 1) * limit;
+
+          let query = `
+            SELECT
+              p.id as physician_id,
+              p.uuid as physician_uuid,
+              p.first_name,
+              p.last_name,
+              p.email,
+              pml.id as license_id,
+              pml.license_number,
+              pml.state,
+              pml.expiry_date,
+              DATEDIFF(pml.expiry_date, CURDATE()) as days_remaining,
+              CASE
+                WHEN DATEDIFF(pml.expiry_date, CURDATE()) < 0 THEN 'Expired'
+                ELSE 'Active'
+              END as access_status,
+              pml.status as license_status
+            FROM physician_medical_licenses pml
+            INNER JOIN physicians p ON pml.physician_id = p.id
+            WHERE pml.status = 1
+          `;
+          const params = [];
+
+          if (search) {
+            query += ` AND (p.first_name LIKE ? OR p.last_name LIKE ? OR p.email LIKE ? OR pml.license_number LIKE ?)`;
+            const searchPattern = `%${search}%`;
+            params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+          }
+
+          if (state) {
+            query += ` AND pml.state = ?`;
+            params.push(state);
+          }
+
+          if (expiry_range) {
+            if (expiry_range === 'expired') {
+              query += ` AND DATEDIFF(pml.expiry_date, CURDATE()) < 0`;
+            } else if (expiry_range === '7_days') {
+              query += ` AND DATEDIFF(pml.expiry_date, CURDATE()) >= 0 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 7`;
+            } else if (expiry_range === '30_days') {
+              query += ` AND DATEDIFF(pml.expiry_date, CURDATE()) > 7 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 30`;
+            } else if (expiry_range === '90_days') {
+              query += ` AND DATEDIFF(pml.expiry_date, CURDATE()) > 30 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 90`;
+            }
+          }
+
+          query += ` ORDER BY pml.expiry_date ASC LIMIT ? OFFSET ?`;
+          params.push(parseInt(limit), offset);
+
+          const [rows] = await connection.execute(query, params);
+
+          const countQuery = `
+            SELECT COUNT(*) as total
+            FROM physician_medical_licenses pml
+            INNER JOIN physicians p ON pml.physician_id = p.id
+            WHERE pml.status = 1
+            ${search ? ` AND (p.first_name LIKE ? OR p.last_name LIKE ? OR p.email LIKE ? OR pml.license_number LIKE ?)` : ''}
+            ${state ? ` AND pml.state = ?` : ''}
+            ${expiry_range === 'expired' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) < 0` : ''}
+            ${expiry_range === '7_days' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) >= 0 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 7` : ''}
+            ${expiry_range === '30_days' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) > 7 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 30` : ''}
+            ${expiry_range === '90_days' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) > 30 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 90` : ''}
+          `;
+          const countParams = [];
+          if (search) {
+            const searchPattern = `%${search}%`;
+            countParams.push(searchPattern, searchPattern, searchPattern, searchPattern);
+          }
+          if (state) {
+            countParams.push(state);
+          }
+
+          const [countRows] = await connection.execute(countQuery, countParams);
+          const total = countRows[0].total;
+
+          const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+          const rowsWithUrls = rows.map(row => ({
+            ...row,
+            credential_type: 'Medical License',
+            physician: {
+              id: row.physician_id,
+              uuid: row.physician_uuid,
+              name: `${row.first_name} ${row.last_name}`,
+              email: row.email
+            }
+          }));
+
+          response.data.credentials = {
+            list: rowsWithUrls,
+            pagination: {
+              page: parseInt(page),
+              limit: parseInt(limit),
+              total,
+              totalPages: Math.ceil(total / limit),
+            }
+          };
+        }
+
+        if (actualView === 'upcoming' || actualView === 'all') {
+          const [upcoming] = await connection.execute(`
+            SELECT
+              p.id as physician_id,
+              p.first_name,
+              p.last_name,
+              pml.license_number,
+              pml.state,
+              pml.expiry_date,
+              DATEDIFF(pml.expiry_date, CURDATE()) as days_remaining
+            FROM physician_medical_licenses pml
+            INNER JOIN physicians p ON pml.physician_id = p.id
+            WHERE pml.status = 1
+              AND DATEDIFF(pml.expiry_date, CURDATE()) >= 0
+              AND DATEDIFF(pml.expiry_date, CURDATE()) <= 90
+            ORDER BY pml.expiry_date ASC
+            LIMIT 10
+          `);
+
+          response.data.upcoming_renewals = upcoming.map(row => ({
+            ...row,
+            physician_name: `${row.first_name} ${row.last_name}`,
+            credential_type: 'Medical License'
+          }));
+        }
+
+        res.status(200).json(response);
+      } finally {
+        connection.release();
+      }
     } catch (error) {
       next(error);
     }

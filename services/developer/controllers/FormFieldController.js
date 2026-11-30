@@ -100,25 +100,7 @@ class FormFieldController {
     try {
       const { id } = req.params;
       const developerId = req.user.id;
-      const {
-        field_label,
-        field_name,
-        field_type,
-        placeholder,
-        sort_order,
-        is_required,
-        width,
-        min_length,
-        max_length,
-        min_value,
-        max_value,
-        pattern,
-        validation_message,
-        allowed_file_types,
-        max_file_size_mb,
-        default_value,
-        options,
-      } = req.body;
+      const { options } = req.body;
 
       // Get field
       const field = await FormField.findById(id);
@@ -154,27 +136,45 @@ class FormFieldController {
         });
       }
 
-      await FormField.update(id, {
-        field_label,
-        field_name,
-        field_type,
-        placeholder,
-        sort_order,
-        is_required,
-        width,
-        min_length,
-        max_length,
-        min_value,
-        max_value,
-        pattern,
-        validation_message,
-        allowed_file_types,
-        max_file_size_mb,
-        default_value,
-      });
+      // Extract updatable fields
+      const updatableFields = [
+        'field_label',
+        'field_name',
+        'field_type',
+        'placeholder',
+        'sort_order',
+        'is_required',
+        'width',
+        'min_length',
+        'max_length',
+        'min_value',
+        'max_value',
+        'pattern',
+        'validation_message',
+        'allowed_file_types',
+        'max_file_size_mb',
+        'default_value',
+      ];
 
-      // Handle options - if field_type changed to/from option-based types
-      if (options && Array.isArray(options)) {
+      const updateData = {};
+      for (const field of updatableFields) {
+        if (req.body[field] !== undefined) {
+          updateData[field] = req.body[field];
+        }
+      }
+
+      // If no fields to update, return early
+      if (Object.keys(updateData).length === 0 && (!options || options.length === 0)) {
+        return res.status(400).json({
+          success: false,
+          message: 'No valid fields to update',
+        });
+      }
+
+      await FormField.update(id, updateData);
+
+      // Handle options - if options array is provided with data
+      if (options && Array.isArray(options) && options.length > 0) {
         // Delete existing options
         await FormFieldOption.deleteByFormFieldId(id);
         // Create new options

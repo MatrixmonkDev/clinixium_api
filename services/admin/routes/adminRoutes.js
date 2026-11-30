@@ -1,5 +1,6 @@
 import express from 'express';
 import AdminController from '../controllers/adminController.js';
+import SessionController from '../controllers/SessionController.js';
 import Admin from '../models/Admin.js';
 import { validate, simpleChangePasswordSchema, staffUpdateProfileSchema } from '../../../utils/validators.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
@@ -43,6 +44,12 @@ router.get('/developers/pending', authMiddleware(['admin']), AdminController.get
 router.get('/developers/:developerId', authMiddleware(['admin']), AdminController.getDeveloperDetails);
 router.put('/developers/:developerId/approve', authMiddleware(['admin']), AdminController.approveDeveloper);
 router.get('/users/:userType/:userId/login-history', authMiddleware(['admin']), AdminController.getUserLoginHistory);
+router.get('/credential-expiry', authMiddleware(['admin']), AdminController.getCredentialExpiryDashboard);
+
+// Session management routes
+router.get('/sessions', authMiddleware(['admin']), SessionController.getActiveSessions);
+router.delete('/sessions/:sessionId', authMiddleware(['admin']), SessionController.revokeSession);
+router.post('/sessions/revoke-others', authMiddleware(['admin']), SessionController.revokeOtherSessions);
 
 // Onboarding-related routes
 router.use(medicalDepartmentRoutes);

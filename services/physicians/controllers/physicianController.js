@@ -95,14 +95,14 @@ class PhysicianController {
         const [step3LicenseDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
         const [step3BoardDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
@@ -115,14 +115,14 @@ class PhysicianController {
         const [step4IdentityDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
         const [step4Selfie] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
           [physicianId]
         );
 
@@ -136,7 +136,7 @@ class PhysicianController {
           `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id
+          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
         );
@@ -552,13 +552,20 @@ class PhysicianController {
         hasChanges = true;
         const licenseUploads = medical_license_upload_ids.map(id => ({ upload_id: id, doc_type: 'medical_license' }));
 
+        // Get current medical license uploads for this physician
+        const [currentLicenseUploads] = await pool.execute(
+          `SELECT * FROM user_uploads WHERE user_id = ? AND user_type = 'P' AND doc_type_id = (SELECT id FROM doc_types WHERE name = 'Medical License') AND status = 1`,
+          [physicianId]
+        );
+        const oldData = currentLicenseUploads || [];
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'user_uploads_medical_license',
-          old_data: [],
+          old_data: oldData,
           new_data: licenseUploads,
-          changed_fields: { array_data: { old: [], new: licenseUploads } },
+          changed_fields: { array_data: { old: oldData, new: licenseUploads } },
           changed_by_user_type: 'P',
           changed_by_user_id: physicianId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -579,13 +586,20 @@ class PhysicianController {
         hasChanges = true;
         const boardUploads = board_certification_upload_ids.map(id => ({ upload_id: id, doc_type: 'board_certification' }));
 
+        // Get current board certification uploads for this physician
+        const [currentBoardUploads] = await pool.execute(
+          `SELECT * FROM user_uploads WHERE user_id = ? AND user_type = 'P' AND doc_type_id = (SELECT id FROM doc_types WHERE name = 'Board Certification') AND status = 1`,
+          [physicianId]
+        );
+        const oldData = currentBoardUploads || [];
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'user_uploads_board_certification',
-          old_data: [],
+          old_data: oldData,
           new_data: boardUploads,
-          changed_fields: { array_data: { old: [], new: boardUploads } },
+          changed_fields: { array_data: { old: oldData, new: boardUploads } },
           changed_by_user_type: 'P',
           changed_by_user_id: physicianId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -606,13 +620,20 @@ class PhysicianController {
         hasChanges = true;
         const identityUploads = identity_document_upload_ids.map(id => ({ upload_id: id, doc_type: 'identity_document' }));
 
+        // Get current identity document uploads for this physician
+        const [currentIdentityUploads] = await pool.execute(
+          `SELECT * FROM user_uploads WHERE user_id = ? AND user_type = 'P' AND doc_type_id = (SELECT id FROM doc_types WHERE name = 'Identity Document') AND status = 1`,
+          [physicianId]
+        );
+        const oldData = currentIdentityUploads || [];
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'user_uploads_identity_document',
-          old_data: [],
+          old_data: oldData,
           new_data: identityUploads,
-          changed_fields: { array_data: { old: [], new: identityUploads } },
+          changed_fields: { array_data: { old: oldData, new: identityUploads } },
           changed_by_user_type: 'P',
           changed_by_user_id: physicianId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -633,11 +654,18 @@ class PhysicianController {
         hasChanges = true;
         const selfieUpload = { upload_id: selfie_upload_id, doc_type: 'selfie' };
 
+        // Get current selfie upload for this physician
+        const [currentSelfieUpload] = await pool.execute(
+          `SELECT * FROM user_uploads WHERE user_id = ? AND user_type = 'P' AND doc_type_id = (SELECT id FROM doc_types WHERE name = 'Selfie') AND status = 1`,
+          [physicianId]
+        );
+        const oldData = currentSelfieUpload[0] || {};
+
         const logEntry = await ProfileChangeAuditLog.create({
           user_type: 'P',
           user_id: physicianId,
           table_name: 'user_uploads_selfie',
-          old_data: {},
+          old_data: oldData,
           new_data: selfieUpload,
           changed_fields: selfieUpload,
           changed_by_user_type: 'P',
@@ -771,14 +799,14 @@ class PhysicianController {
       const [step3LicenseDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
         [physicianId]
       );
 
       const [step3BoardDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
         [physicianId]
       );
 
@@ -790,14 +818,14 @@ class PhysicianController {
       const [step4IdentityDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
         [physicianId]
       );
 
       const [step4Selfie] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
         [physicianId]
       );
 
@@ -810,7 +838,7 @@ class PhysicianController {
         `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
         FROM physician_compliance_documents pcd
         LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-        LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id
+        LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
         WHERE pcd.physician_id = ? AND pcd.status = 1`,
         [physicianId]
       );

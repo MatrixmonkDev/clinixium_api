@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const DB_TIMEZONE = process.env.DB_TIMEZONE || '+05:30';
+const DB_TIMEZONE = process.env.DB_TIMEZONE || '+00:00';
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
@@ -15,7 +15,8 @@ const pool = mysql.createPool({
   connectionLimit: 10,
   queueLimit: 0,
   enableKeepAlive: true,
-  keepAliveInitialDelay: 0
+  keepAliveInitialDelay: 0,
+  timezone:'Z'
 });
 
 // Function to set timezone on a connection

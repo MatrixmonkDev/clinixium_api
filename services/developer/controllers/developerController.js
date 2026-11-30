@@ -59,7 +59,7 @@ class DeveloperController {
           `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM developer_agreements da
           LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1
+          LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
           WHERE da.developer_id = ? AND da.status = 1`,
           [developerId]
         );
@@ -106,6 +106,10 @@ class DeveloperController {
     try {
       const developerId = req.user.id;
       const {
+        // Main Account Name
+        user_name,
+        user_mname,
+        user_lname,
         // Step 1: Organization Details
         legal_organization_name,
         organization_type,
@@ -161,6 +165,48 @@ class DeveloperController {
         await pool.execute(updatePhotoQuery, [thumbnail_upload_id, developerId, developerId]);
       }
 
+      // Main Account Name (developer_mst table) - requires approval
+      const accountNameData = {};
+      if (user_name !== undefined) accountNameData.user_name = user_name;
+      if (user_mname !== undefined) accountNameData.user_mname = user_mname;
+      if (user_lname !== undefined) accountNameData.user_lname = user_lname;
+
+      if (Object.keys(accountNameData).length > 0) {
+        hasChanges = true;
+        const [currentDeveloper] = await pool.execute(
+          'SELECT * FROM developer_mst WHERE id = ?',
+          [developerId]
+        );
+        const oldData = currentDeveloper[0] || {};
+
+        // Filter old_data to only include fields being changed
+        const filteredOldData = {};
+        for (const key of Object.keys(accountNameData)) {
+          filteredOldData[key] = oldData[key];
+        }
+
+        const logEntry = await ProfileChangeAuditLog.create({
+          user_type: 'D',
+          user_id: developerId,
+          table_name: 'developer_mst',
+          old_data: filteredOldData,
+          new_data: accountNameData,
+          changed_fields: DeveloperController._getChangedFieldsForUpdate(oldData, accountNameData),
+          changed_by_user_type: 'D',
+          changed_by_user_id: developerId,
+          ip_address: req.ip || req.connection.remoteAddress,
+          user_agent: req.get('user-agent'),
+        });
+
+        submittedRequests.push({
+          table_name: 'developer_mst',
+          request_id: logEntry.id,
+          log_uuid: logEntry.log_uuid,
+        });
+
+        await ProfileChangeAuditLog.updateHasPendingFlag('D', developerId, true);
+      }
+
       // Step 1: Organization Details
       const organizationData = {};
       if (legal_organization_name !== undefined) organizationData.legal_organization_name = legal_organization_name;
@@ -193,7 +239,7 @@ class DeveloperController {
           table_name: 'developer_organizations',
           old_data: filteredOldData,
           new_data: organizationData,
-          changed_fields: this._getChangedFieldsForUpdate(oldData, organizationData),
+          changed_fields: DeveloperController._getChangedFieldsForUpdate(oldData, organizationData),
           changed_by_user_type: 'D',
           changed_by_user_id: developerId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -238,7 +284,7 @@ class DeveloperController {
           table_name: 'developer_representatives',
           old_data: filteredOldData,
           new_data: representativeData,
-          changed_fields: this._getChangedFieldsForUpdate(oldData, representativeData),
+          changed_fields: DeveloperController._getChangedFieldsForUpdate(oldData, representativeData),
           changed_by_user_type: 'D',
           changed_by_user_id: developerId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -285,7 +331,7 @@ class DeveloperController {
           table_name: 'developer_billing',
           old_data: filteredOldData,
           new_data: billingData,
-          changed_fields: this._getChangedFieldsForUpdate(oldData, billingData),
+          changed_fields: DeveloperController._getChangedFieldsForUpdate(oldData, billingData),
           changed_by_user_type: 'D',
           changed_by_user_id: developerId,
           ip_address: req.ip || req.connection.remoteAddress,
@@ -303,14 +349,14 @@ class DeveloperController {
 
       // If no changes (only thumbnail was updated), return full profile
       if (!hasChanges) {
-        return this._returnFullProfile(req, res, next, developerId);
+        return DeveloperController._returnFullProfile(req, res, next, developerId);
       }
 
       res.status(201).json({
         success: true,
         message: 'Profile update request(s) submitted for approval',
         data: {
-          submitted_requests,
+          submitted_requests: submittedRequests,
           total_requests: submittedRequests.length,
         },
       });
@@ -384,7 +430,7 @@ class DeveloperController {
         `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
         FROM developer_agreements da
         LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
-        LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1
+        LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
         WHERE da.developer_id = ? AND da.status = 1`,
         [developerId]
       );

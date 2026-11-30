@@ -29,7 +29,7 @@ import profileApprovalRoutes from './services/admin/routes/profileApprovalRoutes
 import { testDbConnection } from './config/database.js';
 
 dotenv.config();
-
+ 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -49,7 +49,7 @@ securityMiddleware(app);
 app.use('/api/webhooks', webhookRoutes);
 
 // Body parser
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '10kb', strict: false }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.use(cookieParser());
 

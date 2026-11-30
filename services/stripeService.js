@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import pool from '../config/database.js';
+import { getCurrentTimestampString } from '../utils/timestamp.js';
 
 // Initialize Stripe with secret key from environment
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
@@ -24,7 +25,7 @@ class StripeService {
             require_matching_selfie: true,
             require_id_number: true,
             require_live_capture: true,
-            allowed_document_types: ['driving_license', 'passport', 'id_card'],
+            allowed_types: ['driving_license', 'passport', 'id_card'],
           },
         },
         return_url: returnUrl,
@@ -200,7 +201,7 @@ class StripeService {
       // Get verification report details
       const verificationData = {
         status: session.status,
-        verified_at: new Date(session.verified_at || Date.now()).toISOString(),
+        verified_at: getCurrentTimestampString(),
         document_type: session.document?.type,
         document_country: session.document?.country,
         checks: session.checks,
@@ -253,7 +254,7 @@ class StripeService {
       await this.updatePhysicianVerificationStatus(physicianId, 'pending', {
         verification_data: {
           status: session.status,
-          canceled_at: new Date().toISOString(),
+          canceled_at: getCurrentTimestampString(),
         },
       });
     } catch (error) {
@@ -283,7 +284,7 @@ class StripeService {
         verification_data: {
           status: session.status,
           last_error: session.last_error,
-          failed_at: new Date().toISOString(),
+          failed_at: getCurrentTimestampString(),
         },
       });
     } catch (error) {

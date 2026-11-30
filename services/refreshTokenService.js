@@ -2,6 +2,7 @@ import pool from '../config/database.js';
 import { randomBytes } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { getCurrentTimestampString } from '../utils/timestamp.js';
+import { tokenBlacklist } from '../utils/tokenBlacklist.js';
 
 class RefreshTokenService {
   static async generateRefreshToken(userId, userType, options = {}) {
@@ -10,10 +11,21 @@ class RefreshTokenService {
     const now = getCurrentTimestampString();
     const sessionId = options.sessionId || uuidv4();
 
+    // Use INSERT ... ON DUPLICATE KEY UPDATE to handle race conditions
+    // If session_id already exists, update the token instead of failing
     const query = `
-      INSERT INTO refresh_tokens 
+      INSERT INTO refresh_tokens
       (user_id, user_type, session_id, token, expires_at, created_at, device_name, device_type, ip_address, user_agent, location, last_active_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        token = VALUES(token),
+        expires_at = VALUES(expires_at),
+        last_active_at = VALUES(last_active_at),
+        device_name = VALUES(device_name),
+        device_type = VALUES(device_type),
+        ip_address = VALUES(ip_address),
+        user_agent = VALUES(user_agent),
+        location = VALUES(location)
     `;
 
     await pool.execute(query, [
@@ -31,7 +43,7 @@ class RefreshTokenService {
       now
     ]);
 
-    return token;
+    return { token, sessionId };
   }
 
   static async verifyRefreshToken(token) {
@@ -67,12 +79,19 @@ class RefreshTokenService {
   }
 
   static async cleanupExpiredTokens() {
-    const query = `
+    // Cleanup expired refresh tokens
+    const refreshQuery = `
       DELETE FROM refresh_tokens
       WHERE expires_at < NOW() OR (revoked = 1 AND revoked_at < DATE_SUB(NOW(), INTERVAL 7 DAY))
     `;
-
-    await pool.execute(query);
+    await pool.execute(refreshQuery);
+    
+    // Cleanup expired access tokens
+    const accessQuery = `
+      DELETE FROM access_tokens
+      WHERE expires_at < NOW()
+    `;
+    await pool.execute(accessQuery);
   }
 
   static async getActiveSessions(userId, userType) {
@@ -99,6 +118,32 @@ class RefreshTokenService {
 
   static async revokeSessionBySessionId(sessionId, userId, userType) {
     const now = getCurrentTimestampString();
+    
+    // Get all REFRESH tokens for this session
+    const refreshTokensQuery = `
+      SELECT token FROM refresh_tokens
+      WHERE session_id = ? AND user_id = ? AND user_type = ? AND revoked = 0
+    `;
+    const [refreshTokens] = await pool.execute(refreshTokensQuery, [sessionId, userId, userType]);
+    
+    // Blacklist all refresh tokens
+    refreshTokens.forEach(t => {
+      tokenBlacklist.addToken(t.token);
+    });
+    
+    // Get all ACCESS tokens for this session
+    const accessTokensQuery = `
+      SELECT token FROM access_tokens
+      WHERE session_id = ? AND user_id = ? AND user_type = ? AND expires_at > NOW()
+    `;
+    const [accessTokens] = await pool.execute(accessTokensQuery, [sessionId, userId, userType]);
+    
+    // Blacklist all access tokens
+    accessTokens.forEach(t => {
+      tokenBlacklist.addToken(t.token);
+    });
+    
+    // Revoke refresh tokens in database
     const query = `
       UPDATE refresh_tokens
       SET revoked = 1, revoked_at = ?
@@ -109,6 +154,32 @@ class RefreshTokenService {
 
   static async revokeAllSessionsExceptCurrent(userId, userType, currentSessionId) {
     const now = getCurrentTimestampString();
+    
+    // Get all REFRESH tokens for sessions to be revoked
+    const refreshTokensQuery = `
+      SELECT token FROM refresh_tokens
+      WHERE user_id = ? AND user_type = ? AND revoked = 0 AND session_id != ?
+    `;
+    const [refreshTokens] = await pool.execute(refreshTokensQuery, [userId, userType, currentSessionId]);
+    
+    // Blacklist all refresh tokens
+    refreshTokens.forEach(t => {
+      tokenBlacklist.addToken(t.token);
+    });
+    
+    // Get all ACCESS tokens for sessions to be revoked
+    const accessTokensQuery = `
+      SELECT token FROM access_tokens
+      WHERE user_id = ? AND user_type = ? AND session_id != ? AND expires_at > NOW()
+    `;
+    const [accessTokens] = await pool.execute(accessTokensQuery, [userId, userType, currentSessionId]);
+    
+    // Blacklist all access tokens
+    accessTokens.forEach(t => {
+      tokenBlacklist.addToken(t.token);
+    });
+    
+    // Revoke in database
     const query = `
       UPDATE refresh_tokens
       SET revoked = 1, revoked_at = ?
@@ -134,6 +205,21 @@ class RefreshTokenService {
     `;
     const [rows] = await pool.execute(query, [token]);
     return rows[0];
+  }
+
+  static async rotateRefreshToken(oldToken, newToken, newExpiresAt) {
+    const now = getCurrentTimestampString();
+    
+    // Blacklist old refresh token
+    tokenBlacklist.addToken(oldToken);
+    
+    const query = `
+      UPDATE refresh_tokens
+      SET token = ?, expires_at = ?, last_active_at = ?
+      WHERE token = ? AND revoked = 0
+    `;
+    await pool.execute(query, [newToken, newExpiresAt, now, oldToken]);
+    return newToken;
   }
 }
 

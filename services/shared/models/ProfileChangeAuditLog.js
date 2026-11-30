@@ -190,7 +190,7 @@ class ProfileChangeAuditLog {
 
   static async getStatistics() {
     const query = `
-      SELECT 
+      SELECT
         request_status,
         COUNT(*) as count
       FROM profile_change_audit_log
@@ -198,6 +198,19 @@ class ProfileChangeAuditLog {
       GROUP BY request_status
     `;
     const [rows] = await pool.execute(query);
+    return rows;
+  }
+
+  static async getUserStatistics(user_type, user_id) {
+    const query = `
+      SELECT
+        request_status,
+        COUNT(*) as count
+      FROM profile_change_audit_log
+      WHERE user_type = ? AND user_id = ? AND status = 1
+      GROUP BY request_status
+    `;
+    const [rows] = await pool.execute(query, [user_type, user_id]);
     return rows;
   }
 }

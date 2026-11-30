@@ -5,6 +5,8 @@ import EmailService from '../../../services/emailService.js';
 import LoginActivityService from '../../../services/loginActivityService.js';
 import { getRefreshTokenFromCookie, setRefreshCookie, clearRefreshCookie } from '../../../utils/refreshCookie.js';
 import Joi from 'joi';
+import { randomBytes } from 'crypto';
+import { tokenBlacklist } from '../../../utils/tokenBlacklist.js';
 
 class AuthController {
   static async refreshToken(req, res, next) {
@@ -28,26 +30,21 @@ class AuthController {
         });
       }
 
-      const accessToken = AuthService.generateAccessToken({
+      const accessToken = await AuthService.generateAccessToken({
         id: tokenData.user_id,
         userType: tokenData.user_type,
+        sessionId: tokenData.session_id,
       });
 
-      // Generate new refresh token with same session_id to maintain session
-      const newRefreshToken = await RefreshTokenService.generateRefreshToken(
-        tokenData.user_id,
-        tokenData.user_type,
-        {
-          sessionId: tokenData.session_id,
-          deviceName: tokenData.device_name,
-          deviceType: tokenData.device_type,
-          ipAddress: tokenData.ip_address,
-          userAgent: tokenData.user_agent,
-          location: tokenData.location
-        }
-      );
-      await RefreshTokenService.revokeRefreshToken(refreshToken);
-      setRefreshCookie(res, newRefreshToken);
+      // Rotate the refresh token (update existing row instead of insert)
+      const newToken = randomBytes(64).toString('hex');
+      const newExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+
+      // Blacklist old refresh token
+      tokenBlacklist.addToken(refreshToken);
+
+      await RefreshTokenService.rotateRefreshToken(refreshToken, newToken, newExpiresAt);
+      setRefreshCookie(res, newToken);
 
       res.status(200).json({
         success: true,
@@ -66,6 +63,12 @@ class AuthController {
       const refreshToken = getRefreshTokenFromCookie(req);
       const userId = req.user.id;
       const userType = req.user.userType;
+      const accessToken = req.headers.authorization?.substring(7);
+
+      // Blacklist current access token for immediate logout
+      if (accessToken) {
+        tokenBlacklist.addToken(accessToken);
+      }
 
       if (refreshToken) {
         await RefreshTokenService.revokeRefreshToken(refreshToken);

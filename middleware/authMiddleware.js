@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { tokenBlacklist } from '../utils/tokenBlacklist.js';
 
 const authMiddleware = (allowedUserTypes = null) => {
   return (req, res, next) => {
@@ -13,6 +14,15 @@ const authMiddleware = (allowedUserTypes = null) => {
       }
 
       const token = authHeader.substring(7);
+      
+      // Check if token is blacklisted
+      if (tokenBlacklist.isBlacklisted(token)) {
+        return res.status(401).json({
+          success: false,
+          message: 'Session has been revoked. Please login again.',
+        });
+      }
+      
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       // Check user type if specified

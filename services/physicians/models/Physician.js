@@ -150,6 +150,39 @@ class Physician {
 
     return physician;
   }
+
+  // ============================================
+  // VERIFICATION METHODS - COMMENTED OUT FOR NOW
+  // Uncomment when NPI verification is enabled
+  // ============================================
+
+  static async getNPIVerificationStatus(physicianId) {
+    const query = `
+      SELECT npi_number, npi_verification_status, npi_verified_at, npi_verification_error, npi_raw_data
+      FROM physicians
+      WHERE id = ?
+    `;
+    const [rows] = await pool.execute(query, [physicianId]);
+    return rows[0];
+  }
+
+  static async updateNPIVerificationStatus(physicianId, status, error = null) {
+    const now = getCurrentTimestampString();
+    const verifiedAt = status === 'verified' ? now : null;
+    
+    await pool.execute(
+      `UPDATE physicians 
+       SET npi_verification_status = ?, 
+           npi_verified_at = ?, 
+           npi_verification_error = ? 
+       WHERE id = ?`,
+      [status, verifiedAt, error, physicianId]
+    );
+  }
+
+  // ============================================
+  // END VERIFICATION METHODS
+  // ============================================
 }
 
 export default Physician;

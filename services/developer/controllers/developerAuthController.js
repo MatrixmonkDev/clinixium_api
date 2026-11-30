@@ -166,15 +166,17 @@ class DeveloperAuthController {
 
       await Developer.update(developer.id, { last_login: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: developer.id,
         userId: developer.user_id,
         email: developer.user_email,
         userType: 'developer',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('D', developer.id, ip);
@@ -264,15 +266,17 @@ class DeveloperAuthController {
 
       await Developer.update(developer.id, { last_login: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: developer.id,
         userId: developer.user_id,
         email: developer.user_email,
         userType: 'developer',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(developer.id, 'developer', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('D', developer.id, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('D', developer.id, ip);
@@ -1192,7 +1196,7 @@ class DeveloperAuthController {
           `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM developer_agreements da
           LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1
+          LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
           WHERE da.developer_id = ? AND da.status = 1`,
           [developerId]
         );

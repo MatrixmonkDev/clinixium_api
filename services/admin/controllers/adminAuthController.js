@@ -37,15 +37,17 @@ class AdminAuthController {
         rand_key,
       });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: adminId,
         userId: user_id,
         email,
         userType: 'admin',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('A', adminId, ip, browser, 'success');
 
@@ -133,15 +135,17 @@ class AdminAuthController {
 
       await Admin.update(admin.id, { last_login: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(admin.id, 'admin', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: admin.id,
         userId: admin.user_id,
         email: admin.user_email,
         userType: 'admin',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(admin.id, 'admin', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('A', admin.id, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('A', admin.id, ip);
@@ -226,15 +230,17 @@ class AdminAuthController {
 
       await Admin.update(admin.id, { last_login: getCurrentTimestampString() });
 
-      const accessToken = AuthService.generateAccessToken({
+      const refreshTokenData = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
+
+      const accessToken = await AuthService.generateAccessToken({
         id: admin.id,
         userId: admin.user_id,
         email: admin.user_email,
         userType: 'admin',
+        sessionId: refreshTokenData.sessionId,
       });
 
-      const refreshToken = await RefreshTokenService.generateRefreshToken(adminId, 'admin', deviceInfo);
-      setRefreshCookie(res, refreshToken);
+      setRefreshCookie(res, refreshTokenData.token);
 
       await LoginActivityService.logLoginAttempt('A', adminId, ip, browser, 'success');
       await LoginActivityService.resetLoginAttempts('A', adminId, ip);
