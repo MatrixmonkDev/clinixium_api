@@ -3,15 +3,23 @@ import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 
 class MedicalDepartment {
   static async create(data) {
-    const { name, description } = data;
+    const { name, description, base_hourly_rate, currency, min_rate_increase_percent } = data;
     const now = getCurrentTimestampString();
 
     const query = `
-      INSERT INTO medical_departments (name, description, created_at, updated_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO medical_departments (name, description, base_hourly_rate, currency, min_rate_increase_percent, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `;
 
-    const [result] = await pool.execute(query, [name, description, now, now]);
+    const [result] = await pool.execute(query, [
+      name,
+      description || null,
+      base_hourly_rate,
+      currency || 'USD',
+      min_rate_increase_percent || 0,
+      now,
+      now
+    ]);
     return result.insertId;
   }
 
@@ -64,6 +72,18 @@ class MedicalDepartment {
     if (data.description !== undefined) {
       fields.push('description = ?');
       values.push(data.description);
+    }
+    if (data.base_hourly_rate !== undefined) {
+      fields.push('base_hourly_rate = ?');
+      values.push(data.base_hourly_rate);
+    }
+    if (data.currency !== undefined) {
+      fields.push('currency = ?');
+      values.push(data.currency);
+    }
+    if (data.min_rate_increase_percent !== undefined) {
+      fields.push('min_rate_increase_percent = ?');
+      values.push(data.min_rate_increase_percent);
     }
     if (data.is_active !== undefined) {
       fields.push('is_active = ?');

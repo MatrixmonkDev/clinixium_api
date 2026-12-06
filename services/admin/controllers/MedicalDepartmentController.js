@@ -40,6 +40,9 @@ class MedicalDepartmentController {
       const schema = Joi.object({
         name: Joi.string().required().min(2).max(255),
         description: Joi.string().allow('', null).optional(),
+        base_hourly_rate: Joi.number().positive().required(),
+        currency: Joi.string().length(3).optional(),
+        min_rate_increase_percent: Joi.number().min(0).max(100).optional(),
         status: Joi.number().integer().optional(),
       });
 
@@ -71,6 +74,9 @@ class MedicalDepartmentController {
       const schema = Joi.object({
         name: Joi.string().min(2).max(255).optional(),
         description: Joi.string().allow('', null).optional(),
+        base_hourly_rate: Joi.number().positive().optional(),
+        currency: Joi.string().length(3).optional(),
+        min_rate_increase_percent: Joi.number().min(0).max(100).optional(),
         is_active: Joi.boolean().optional(),
         status: Joi.number().integer().optional(),
       });

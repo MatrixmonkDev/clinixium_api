@@ -6,20 +6,35 @@ import { VERIFICATION_TYPES } from '../types/verificationTypes.js';
 async function processVerificationJob(job) {
   const type = job.name;
   const data = job.data;
-  
+
   try {
     // Get the appropriate verification service
     const service = getVerificationService(type);
-    
-    // Call the verify method with the data
-    const result = await service.verify(
-      data.npiNumber || data.licenseNumber,
-      data.physicianId,
-      data.state // optional, for license verification
-    );
-    
+
+    let result;
+
+    if (type === VERIFICATION_TYPES.NPI) {
+      // NPI verification
+      result = await service.verify(
+        data.npiNumber,
+        data.physicianId
+      );
+    } else if (type === VERIFICATION_TYPES.MEDICAL_LICENSE) {
+      // Medical license verification
+      result = await service.verify(
+        data.licenseNumber,
+        data.physicianId,
+        data.licenseId,
+        data.firstName,
+        data.lastName,
+        data.state
+      );
+    } else {
+      throw new Error(`Unknown verification type: ${type}`);
+    }
+
     console.log(`Verification completed: ${type} - ${result.status}`);
-    
+
     return result;
   } catch (error) {
     console.error(`Verification failed: ${type}`, error.message);

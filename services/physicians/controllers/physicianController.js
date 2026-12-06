@@ -95,14 +95,14 @@ class PhysicianController {
         const [step3LicenseDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
           [physicianId]
         );
 
         const [step3BoardDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
           [physicianId]
         );
 
@@ -115,14 +115,14 @@ class PhysicianController {
         const [step4IdentityDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
           [physicianId]
         );
 
         const [step4Selfie] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
           [physicianId]
         );
 
@@ -136,7 +136,7 @@ class PhysicianController {
           `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
+          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
         );
@@ -799,14 +799,14 @@ class PhysicianController {
       const [step3LicenseDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
         [physicianId]
       );
 
       const [step3BoardDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
         [physicianId]
       );
 
@@ -818,14 +818,14 @@ class PhysicianController {
       const [step4IdentityDocs] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
         [physicianId]
       );
 
       const [step4Selfie] = await connection.execute(
         `SELECT id, url, file_name, file_size, mime_type, created_at
         FROM user_uploads
-        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
+        WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
         [physicianId]
       );
 
@@ -838,7 +838,7 @@ class PhysicianController {
         `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
         FROM physician_compliance_documents pcd
         LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-        LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
+        LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
         WHERE pcd.physician_id = ? AND pcd.status = 1`,
         [physicianId]
       );

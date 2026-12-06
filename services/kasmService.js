@@ -27,7 +27,7 @@ class KasmService {
   static getAuthData() {
     return {
       api_key: process.env.KASM_API_KEY,
-      api_key_secret: process.env.KASM_API_SECRET,
+      api_key_secret: process.env.KASM_API_KEY_SECRET,
     };
   }
 

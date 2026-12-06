@@ -797,18 +797,17 @@ class AdminController {
 
   static async getCredentialExpiryDashboard(req, res, next) {
     try {
-      const { view, page, limit, search, state, expiry_range } = req.query;
+      const { view, page, limit, search, state, state_id, expiry_range, verification_status } = req.query;
 
       // Auto-detect view based on parameters
       let actualView = view;
-      if (!actualView && (page || limit || search || state || expiry_range)) {
+      if (!actualView && (page || limit || search || state || state_id || expiry_range || verification_status)) {
         actualView = 'credentials';
       } else if (!actualView) {
         actualView = 'summary';
       }
 
       const connection = await pool.getConnection();
-      console.log("test");
 
       try {
         const response = {
@@ -837,7 +836,7 @@ class AdminController {
         }
 
         if (actualView === 'credentials' || actualView === 'all') {
-          const { page = 1, limit = 20, search = '', state, expiry_range } = req.query;
+          const { page = 1, limit = 20, search = '', expiry_range } = req.query;
           const offset = (page - 1) * limit;
 
           let query = `
@@ -850,7 +849,12 @@ class AdminController {
               pml.id as license_id,
               pml.license_number,
               pml.state,
+              s.name as state_full_name,
+              pml.state_id,
               pml.expiry_date,
+              pml.verification_status,
+              pml.verified_at,
+              pml.verification_error,
               DATEDIFF(pml.expiry_date, CURDATE()) as days_remaining,
               CASE
                 WHEN DATEDIFF(pml.expiry_date, CURDATE()) < 0 THEN 'Expired'
@@ -859,6 +863,7 @@ class AdminController {
               pml.status as license_status
             FROM physician_medical_licenses pml
             INNER JOIN physicians p ON pml.physician_id = p.id
+            LEFT JOIN states s ON pml.state_id = s.id
             WHERE pml.status = 1
           `;
           const params = [];
@@ -869,9 +874,17 @@ class AdminController {
             params.push(searchPattern, searchPattern, searchPattern, searchPattern);
           }
 
-          if (state) {
+          if (state_id) {
+            query += ` AND pml.state_id = ?`;
+            params.push(state_id);
+          } else if (state) {
             query += ` AND pml.state = ?`;
             params.push(state);
+          }
+
+          if (verification_status) {
+            query += ` AND pml.verification_status = ?`;
+            params.push(verification_status);
           }
 
           if (expiry_range) {
@@ -895,9 +908,12 @@ class AdminController {
             SELECT COUNT(*) as total
             FROM physician_medical_licenses pml
             INNER JOIN physicians p ON pml.physician_id = p.id
+            LEFT JOIN states s ON pml.state_id = s.id
             WHERE pml.status = 1
             ${search ? ` AND (p.first_name LIKE ? OR p.last_name LIKE ? OR p.email LIKE ? OR pml.license_number LIKE ?)` : ''}
+            ${state_id ? ` AND pml.state_id = ?` : ''}
             ${state ? ` AND pml.state = ?` : ''}
+            ${verification_status ? ` AND pml.verification_status = ?` : ''}
             ${expiry_range === 'expired' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) < 0` : ''}
             ${expiry_range === '7_days' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) >= 0 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 7` : ''}
             ${expiry_range === '30_days' ? ` AND DATEDIFF(pml.expiry_date, CURDATE()) > 7 AND DATEDIFF(pml.expiry_date, CURDATE()) <= 30` : ''}
@@ -908,8 +924,13 @@ class AdminController {
             const searchPattern = `%${search}%`;
             countParams.push(searchPattern, searchPattern, searchPattern, searchPattern);
           }
-          if (state) {
+          if (state_id) {
+            countParams.push(state_id);
+          } else if (state) {
             countParams.push(state);
+          }
+          if (verification_status) {
+            countParams.push(verification_status);
           }
 
           const [countRows] = await connection.execute(countQuery, countParams);
@@ -946,10 +967,16 @@ class AdminController {
               p.last_name,
               pml.license_number,
               pml.state,
+              s.name as state_full_name,
+              pml.state_id,
               pml.expiry_date,
+              pml.verification_status,
+              pml.verified_at,
+              pml.verification_error,
               DATEDIFF(pml.expiry_date, CURDATE()) as days_remaining
             FROM physician_medical_licenses pml
             INNER JOIN physicians p ON pml.physician_id = p.id
+            LEFT JOIN states s ON pml.state_id = s.id
             WHERE pml.status = 1
               AND DATEDIFF(pml.expiry_date, CURDATE()) >= 0
               AND DATEDIFF(pml.expiry_date, CURDATE()) <= 90

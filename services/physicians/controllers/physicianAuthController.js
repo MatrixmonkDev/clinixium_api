@@ -6,6 +6,7 @@ import PhysicianImagingModality from '../models/PhysicianImagingModality.js';
 import PhysicianAIExperience from '../models/PhysicianAIExperience.js';
 import PhysicianMedicalLicense from '../models/PhysicianMedicalLicense.js';
 import PhysicianComplianceDocument from '../models/PhysicianComplianceDocument.js';
+import State from '../../../services/shared/models/State.js';
 import AuthService from '../../../services/authService.js';
 import TwoFactorService from '../../../services/twoFactorService.js';
 import StripeService from '../../../services/stripeService.js';
@@ -499,14 +500,14 @@ class PhysicianAuthController {
         const [step3LicenseDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 3 AND status = 1`,
           [physicianId]
         );
 
         const [step3BoardDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 5 AND status = 1`,
           [physicianId]
         );
 
@@ -519,14 +520,14 @@ class PhysicianAuthController {
         const [step4IdentityDocs] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 1 AND status = 1`,
           [physicianId]
         );
 
         const [step4Selfie] = await connection.execute(
           `SELECT id, url, file_name, file_size, mime_type, created_at
           FROM user_uploads
-          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1 AND is_verified = 1`,
+          WHERE user_id = ? AND user_type = 'P' AND doc_type_id = 2 AND status = 1`,
           [physicianId]
         );
 
@@ -540,7 +541,7 @@ class PhysicianAuthController {
           `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
-          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
+          LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
         );
@@ -933,12 +934,77 @@ class PhysicianAuthController {
       );
 
       // Insert new medical licenses
+      const insertedLicenseIds = [];
       for (const license of medical_licenses) {
-        await connection.execute(
-          'INSERT INTO physician_medical_licenses (physician_id, license_number, state, expiry_date, created_at) VALUES (?, ?, ?, ?, ?)',
-          [physicianId, license.license_number, license.state, license.expiry_date, now]
+        let stateShortName = license.state || null;
+        let stateId = license.state_id || null;
+
+        // If state_id is provided, look up the state to get short_name
+        if (stateId) {
+          const state = await State.findById(stateId);
+          if (state) {
+            stateShortName = state.short_name;
+          } else {
+            throw new Error(`Invalid state_id: ${stateId}`);
+          }
+        } else if (stateShortName) {
+          // If only state is provided, try to find state_id from short_name
+          const state = await State.findByShortName(stateShortName);
+          if (state) {
+            stateId = state.id;
+          }
+        }
+
+        const [result] = await connection.execute(
+          'INSERT INTO physician_medical_licenses (physician_id, license_number, state, state_id, expiry_date, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [physicianId, license.license_number, stateShortName, stateId, license.expiry_date, now]
         );
+        insertedLicenseIds.push({
+          id: result.insertId,
+          license_number: license.license_number,
+          state: stateShortName
+        });
       }
+
+      // ============================================
+      // MEDICAL LICENSE VERIFICATION
+      // ============================================
+
+      // Get physician data for verification
+      const [physicianData] = await connection.execute(
+        'SELECT first_name, last_name FROM physicians WHERE id = ?',
+        [physicianId]
+      );
+
+      const physicianNameData = physicianData[0];
+
+      // Loop through each license and add verification job
+      for (const license of insertedLicenseIds) {
+        // Set verification status to pending
+        await connection.execute(
+          `UPDATE physician_medical_licenses
+           SET verification_status = 'pending'
+           WHERE id = ?`,
+          [license.id]
+        );
+
+        // Add verification job to queue
+        await addVerificationJob(VERIFICATION_TYPES.MEDICAL_LICENSE, {
+          physicianId,
+          licenseId: license.id,
+          licenseNumber: license.license_number,
+          firstName: physicianNameData.first_name,
+          lastName: physicianNameData.last_name,
+          state: license.state
+        }, {
+          priority: 1,
+          delay: 1000
+        });
+      }
+
+      // ============================================
+      // END MEDICAL LICENSE VERIFICATION
+      // ============================================
 
       // Validate ownership of medical license uploads (doc_type_id = 3) FIRST
       for (const uploadId of medical_license_upload_ids) {
@@ -1034,12 +1100,12 @@ class PhysicianAuthController {
 
       await connection.commit();
 
-      const physician = await Physician.getPublicProfile(physicianId);
+      const physicianProfile = await Physician.getPublicProfile(physicianId);
 
       res.status(200).json({
         success: true,
         message: 'Step 3 completed',
-        data: physician,
+        data: physicianProfile,
       });
     } catch (error) {
       await connection.rollback();

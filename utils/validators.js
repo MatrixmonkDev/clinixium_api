@@ -304,9 +304,10 @@ const onboardingStep3Schema = Joi.object({
   medical_licenses: Joi.array().items(
     Joi.object({
       license_number: Joi.string().required().min(5).max(100),
-      state: Joi.string().required().min(2).max(100),
+      state: Joi.string().min(2).max(100).allow(null),
+      state_id: Joi.number().integer().allow(null),
       expiry_date: Joi.date().iso().required(),
-    })
+    }).or('state', 'state_id')
   ).min(1).required(),
   medical_license_upload_ids: Joi.array().items(Joi.number().integer()).min(1).required(),
   board_certification_upload_ids: Joi.array().items(Joi.number().integer()).min(1).required(),
@@ -367,7 +368,10 @@ const formTemplateCreateSchema = Joi.object({
   version: Joi.string().allow('', null),
   specialty: Joi.string().allow('', null),
   instructions: Joi.string().allow('', null),
-  estimated_completion_time: Joi.number().integer().allow(null),
+  estimated_completion_time: Joi.number().integer().min(1).required().messages({
+    'any.required': 'Estimated completion time (minutes) is required',
+    'number.min': 'Estimated completion time must be at least 1 minute',
+  }),
   department_id: Joi.number().integer().allow(null),
 });
 
@@ -376,7 +380,9 @@ const formTemplateUpdateSchema = Joi.object({
   description: Joi.string().allow('', null),
   specialty: Joi.string().allow('', null),
   instructions: Joi.string().allow('', null),
-  estimated_completion_time: Joi.number().integer().allow(null),
+  estimated_completion_time: Joi.number().integer().min(1).messages({
+    'number.min': 'Estimated completion time must be at least 1 minute',
+  }),
   department_id: Joi.number().integer().allow(null),
   change_summary: Joi.string().allow('', null),
 });
