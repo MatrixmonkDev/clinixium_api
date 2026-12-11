@@ -20,4 +20,7 @@ router.put('/validation-projects/:project_id/reject', adminAuth, AdminValidation
 // Archive project
 router.put('/validation-projects/:project_id/archive', adminAuth, AdminValidationProjectController.archiveProject);
 
+// Delete project (Super Admin only)
+router.delete('/validation-projects/:project_id', adminAuth, AdminValidationProjectController.deleteProject);
+
 export default router;

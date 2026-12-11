@@ -22,6 +22,8 @@ import developerAuthRoutes from './services/developer/routes/developerAuthRoutes
 import developerFormRoutes from './services/developer/routes/formRoutes.js';
 import developerKasmRoutes from './services/developer/routes/kasmRoutes.js';
 import validationProjectRoutes from './services/developer/routes/validationProjectRoutes.js';
+import developerProjectPhysicianRoutes from './services/developer/routes/projectPhysicianRoutes.js';
+import developerWorkspaceAccessLogRoutes from './services/developer/routes/workspaceAccessLogRoutes.js';
 import uploadRoutes from './services/shared/routes/uploadRoutes.js';
 import optionsRoutes from './services/shared/routes/optionsRoutes.js';
 import profileUpdateRoutes from './services/shared/routes/profileUpdateRoutes.js';
@@ -29,6 +31,9 @@ import stateRoutes from './services/shared/routes/stateRoutes.js';
 import webhookRoutes from './services/webhooks/routes/webhookRoutes.js';
 import profileApprovalRoutes from './services/admin/routes/profileApprovalRoutes.js';
 import adminValidationProjectRoutes from './services/admin/routes/validationProjectRoutes.js';
+import kasmHostRoutes from './services/admin/routes/kasmHostRoutes.js';
+import projectPhysicianRoutes from './services/admin/routes/projectPhysicianRoutes.js';
+import workspaceAccessLogRoutes from './services/admin/routes/workspaceAccessLogRoutes.js';
 import { testDbConnection } from './config/database.js';
 
 dotenv.config();
@@ -76,12 +81,17 @@ app.use('/api/developer/auth', developerAuthRoutes);
 app.use('/api/developer', developerRoutes);
 app.use('/api/developer/forms', developerFormRoutes);
 app.use('/api/developer', validationProjectRoutes);
+app.use('/api/developer', developerProjectPhysicianRoutes);
+app.use('/api/developer', developerWorkspaceAccessLogRoutes);
 app.use('/api', uploadRoutes);
 app.use('/api', optionsRoutes);
 app.use('/api', profileUpdateRoutes);
 app.use('/api', stateRoutes);
 app.use('/api/admin', profileApprovalRoutes);
 app.use('/api/admin', adminValidationProjectRoutes);
+app.use('/api/admin', kasmHostRoutes);
+app.use('/api/admin', projectPhysicianRoutes);
+app.use('/api/admin', workspaceAccessLogRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

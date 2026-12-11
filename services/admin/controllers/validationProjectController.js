@@ -11,7 +11,7 @@ class AdminValidationProjectController {
       const offset = (Number(page) - 1) * Number(limit);
 
       let query = `
-        SELECT vp.*, md.name as department_name, d.user_name as developer_name, d.user_email as developer_email
+        SELECT vp.*, md.name as department_name, md.physician_base_hourly_rate, d.user_name as developer_name, d.user_email as developer_email
         FROM validation_projects vp
         LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
         LEFT JOIN developer_mst d ON vp.developer_id = d.id
@@ -77,7 +77,7 @@ class AdminValidationProjectController {
 
       // Get basic project info
       const [project] = await connection.execute(
-        `SELECT vp.*, md.name as department_name, d.user_name as developer_name, d.user_email as developer_email
+        `SELECT vp.*, md.name as department_name, md.physician_base_hourly_rate, d.user_name as developer_name, d.user_email as developer_email
          FROM validation_projects vp
          LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
          LEFT JOIN developer_mst d ON vp.developer_id = d.id
@@ -152,6 +152,20 @@ class AdminValidationProjectController {
         form_mappings: caseMap[c.id] || []
       }));
 
+      // Get assigned physicians for this project
+      const [physicians] = await connection.execute(
+        `SELECT pp.*,
+                p.id as physician_id, p.uuid, p.email, p.first_name, p.last_name,
+                p.professional_title, p.primary_specialty, p.career_start_year,
+                p.npi_number, p.identity_status, p.is_approved, p.status as physician_status,
+                p.profile_photo_path, p.board_certified, p.ai_annotation_experience
+         FROM project_physicians pp
+         JOIN physicians p ON pp.physician_id = p.id
+         WHERE pp.project_id = ? AND pp.record_status = 1
+         ORDER BY pp.requested_at DESC`,
+        [project_id]
+      );
+
       const eligibility = {
         minimum_years_experience: null,
         minimum_platform_rating: null,
@@ -175,7 +189,8 @@ class AdminValidationProjectController {
           volume_settings: volumeSettings[0] || null,
           terms_acceptance: termsAcceptance[0] || null,
           checklist,
-          cases: casesWithForms
+          cases: casesWithForms,
+          physicians
         }
       });
     } catch (error) {
@@ -197,7 +212,10 @@ class AdminValidationProjectController {
       await connection.beginTransaction();
 
       const [project] = await connection.execute(
-        'SELECT id, status FROM validation_projects WHERE id = ?',
+        `SELECT vp.id, vp.status, vp.kasm_host_id, kh.status as host_status
+         FROM validation_projects vp
+         LEFT JOIN kasm_hosts kh ON vp.kasm_host_id = kh.id
+         WHERE vp.id = ?`,
         [project_id]
       );
 
@@ -214,6 +232,15 @@ class AdminValidationProjectController {
         return res.status(400).json({
           success: false,
           message: 'Only pending_review projects can be approved'
+        });
+      }
+
+      // Check if Kasm host is approved (required for projects using Kasm)
+      if (project[0].kasm_host_id && project[0].host_status !== 'approved') {
+        await connection.rollback();
+        return res.status(409).json({
+          success: false,
+          message: 'Project Kasm host must be approved before the project can be approved'
         });
       }
 
@@ -361,6 +388,110 @@ class AdminValidationProjectController {
         data: {
           project_id,
           status: 'archived'
+        }
+      });
+    } catch (error) {
+      await connection.rollback();
+      next(error);
+    } finally {
+      connection.release();
+    }
+  }
+
+  // ============================================
+  // DELETE PROJECT (Super Admin Only)
+  // ============================================
+  static async deleteProject(req, res, next) {
+    const connection = await pool.getConnection();
+    try {
+      const adminId = req.user.id;
+      const { project_id } = req.params;
+
+      // Check if admin is Super Admin (role_id = 1)
+      const [adminRole] = await connection.execute(
+        `SELECT ara.role_id, ar.name as role_name, ar.is_system
+         FROM admin_role_assignments ara
+         JOIN admin_roles ar ON ara.role_id = ar.id
+         WHERE ara.admin_id = ? AND ara.status = 1
+         ORDER BY ara.assigned_at DESC
+         LIMIT 1`,
+        [adminId]
+      );
+
+      if (!adminRole.length) {
+        return res.status(403).json({
+          success: false,
+          message: 'No active role found for this admin'
+        });
+      }
+
+      if (adminRole[0].role_id !== 1) {
+        return res.status(403).json({
+          success: false,
+          message: 'Only Super Admin can delete projects'
+        });
+      }
+
+      await connection.beginTransaction();
+
+      // Get project details including developer_id and kasm_host_id
+      const [project] = await connection.execute(
+        'SELECT id, developer_id, kasm_host_id, status FROM validation_projects WHERE id = ?',
+        [project_id]
+      );
+
+      if (!project.length) {
+        await connection.rollback();
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      const projectData = project[0];
+      const developerId = projectData.developer_id;
+      const kasmHostId = projectData.kasm_host_id;
+
+      // Delete from project_physicians (no cascade - manual delete)
+      await connection.execute(
+        'DELETE FROM project_physicians WHERE project_id = ?',
+        [project_id]
+      );
+
+      // Delete from validation_projects (cascades to all related tables)
+      await connection.execute(
+        'DELETE FROM validation_projects WHERE id = ?',
+        [project_id]
+      );
+
+      // Check if developer has other projects with the same kasm_host_id
+      // If no other projects, delete the kasm_host
+      let kasmHostDeleted = false;
+      if (kasmHostId) {
+        const [otherProjects] = await connection.execute(
+          `SELECT COUNT(*) as count FROM validation_projects
+           WHERE developer_id = ? AND kasm_host_id = ? AND id != ?`,
+          [developerId, kasmHostId, project_id]
+        );
+
+        if (otherProjects[0].count === 0) {
+          // This is the last project using this kasm_host, delete it
+          await connection.execute(
+            'DELETE FROM kasm_hosts WHERE id = ?',
+            [kasmHostId]
+          );
+          kasmHostDeleted = true;
+        }
+      }
+
+      await connection.commit();
+
+      res.status(200).json({
+        success: true,
+        message: 'Project deleted successfully',
+        data: {
+          project_id,
+          kasm_host_deleted: kasmHostDeleted
         }
       });
     } catch (error) {

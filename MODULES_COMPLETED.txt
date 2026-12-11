@@ -1,0 +1,86 @@
+Clinixium API - Completed Modules
+==================================
+
+ADMIN
+----
+- Authentication (Login/Logout/Refresh Token)
+- Profile Management (View/Update/Change Password)
+- Login History Tracking
+- Session Management (View/Revoke Sessions)
+- Physician Management (List/View/Approve/Reject/Revoke Access)
+- Developer Management (List/View/Approve Pending)
+- Kasm Host CRUD (List/View/Approve/Disable)
+- Validation Project CRUD (List/View/Approve/Reject/Archive/Delete)
+- Project Physician Management (List/Approve/Reject/Revoke with Physician Bid List per Project)
+- Workspace Access Logs & Stats (All/Project/User level)
+- Medical Department Management (CRUD + Enable/Disable)
+- Medical Category Management (CRUD + Sub-specialties + Department filter + Enable/Disable)
+- Practice Setting Management (CRUD + Enable/Disable)
+- Imaging Modality Management (CRUD)
+- AI Annotation Experience Management (CRUD)
+- Form Template CRUD (Create/Read/Update/Delete/Archive/Restore)
+- Form Field Management (Create/Read/Update/Delete/Reorder)
+- Form Template Category Assignment
+- Form Template Approval Workflow (Approve/Reject/Request Correction)
+- Form Version History
+- Staff Management (CRUD + Role Assignment + Permissions)
+- Role Management (CRUD + Duplicate + Permission Assignment)
+- Module Management (CRUD)
+- Permission Management (CRUD)
+- Profile Update Approval (View Requests/Approve/Reject/Statistics)
+- User Login History & Credential Expiry Dashboard
+- Admin Blocking Configuration (CRUD for blocking levels)
+- Onboarding Options Management (Departments/Categories/Settings/Modalities/AI Experience)
+- Workspace Access with Project Details (Physician Access Management)
+
+DEVELOPER
+---------
+- Authentication (Login/Logout/Refresh Token)
+- Profile Management (View/Update/Change Password)
+- Login History Tracking
+- Session Management (View/Revoke Sessions)
+- Validation Project CRUD (Step 1-4 Setup/Publish/View/Delete - own projects)
+- Project Thumbnail Upload
+- Kasm Connection Testing (API Test/Session Test)
+- Workspace Link Rotation (for published projects)
+- Workspace Access Logs & Stats (own projects)
+- Form Template CRUD (Create/Read/Update/Delete/Archive/Restore - own templates)
+- Form Field Management (Create/Read/Update/Delete/Reorder - own templates)
+- Form Template Category Assignment (own templates)
+- Form Template Submission for Approval
+- Form Version History (own templates)
+- Department Pricing Lookup
+
+PHYSICIAN
+---------
+- Authentication (Register/Login/Logout/Refresh Token)
+- Two-Factor Authentication (Setup/Verify/Confirm/Disable - Google Authenticator)
+- Profile Management (View/Update/Change Password)
+- Login History Tracking
+- Session Management (View/Revoke Sessions)
+- Onboarding Step 1: 2FA Setup Completion
+- Onboarding Step 2: Clinical Profile (Personal/Professional/Departments/Categories/Settings/Modalities/AI Experience)
+- Onboarding Step 3: Medical Credentials (NPI/Medical Licenses/Board Certifications)
+- Onboarding Step 4: Identity Verification (Government ID/Selfie - Manual or Stripe)
+- Onboarding Step 5: Compliance (Document Agreements/Conflict of Interest/Signature)
+- Onboarding Step 6: Final Completion
+- Onboarding Progress Tracking
+- Onboarding Data Retrieval (All steps in single response)
+- Project Listing (All published + status filter)
+- Project Details (Basic)
+- Project Cases (Approved only)
+- Case Details (Approved only)
+- Project Access Request
+- File Upload (Documents/Photos with document type categorization)
+- Upload Management (View/Delete own uploads)
+
+SHARED (All Roles)
+------------------
+- Generic Auth Endpoints (Refresh Token/Logout)
+- File Upload Service (Multi-part upload with doc type)
+
+PENDING/NOT IMPLEMENTED
+------------------------
+- Real Payment Integration (Stripe in sandbox mode only - cannot process real payments)
+- SMS API Integration (SMS service not provided as of now)
+- Project Pricing Above Base (Distribution Logic Need To Know)

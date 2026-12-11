@@ -1,5 +1,6 @@
 import express from 'express';
 import ValidationProjectController from '../controllers/validationProjectController.js';
+import ProjectThumbnailController from '../controllers/ProjectThumbnailController.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -12,6 +13,12 @@ router.post('/projects/step3-tools', developerAuth, ValidationProjectController.
 router.post('/projects/step4-budget', developerAuth, ValidationProjectController.saveStep4Budget);
 router.post('/projects/step4-publish', developerAuth, ValidationProjectController.publishProject);
 router.post('/projects/publish', developerAuth, ValidationProjectController.publishProject);
+
+// Kasm workspace rotation route (for published projects only)
+router.put('/validation-projects/:project_id/workspace-link', developerAuth, ValidationProjectController.rotateWorkspaceLink);
+
+// Project thumbnail upload
+router.post('/projects/upload-thumbnail', developerAuth, ProjectThumbnailController.handleUpload, ProjectThumbnailController.uploadThumbnail);
 
 router.get('/projects/:project_id/summary', developerAuth, ValidationProjectController.getProjectSummary);
 router.get('/projects/:project_id/cases', developerAuth, ValidationProjectController.getProjectCases);

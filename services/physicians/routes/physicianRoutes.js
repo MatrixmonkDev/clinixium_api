@@ -18,6 +18,14 @@ router.post('/change-password', authMiddleware(['physician']), validate(changePa
 // Get login history (protected - physicians only)
 router.get('/login-history', authMiddleware(['physician']), PhysicianController.getLoginHistory);
 
+// Project access routes
+router.get('/projects', authMiddleware(['physician']), PhysicianController.listProjects);
+router.get('/projects/:project_id/details', authMiddleware(['physician']), PhysicianController.getProjectDetails);
+router.get('/projects/:project_id/cases', authMiddleware(['physician']), PhysicianController.getProjectCases);
+router.get('/projects/:project_id/cases/:case_id/details', authMiddleware(['physician']), PhysicianController.getCaseDetails);
+router.post('/projects/:project_id/access-request', authMiddleware(['physician']), PhysicianController.requestProjectAccess);
+router.get('/projects/:project_id/workspace', authMiddleware(['physician']), PhysicianController.getWorkspaceLink);
+
 // Session management routes
 router.get('/sessions', authMiddleware(['physician']), SessionController.getActiveSessions);
 router.delete('/sessions/:sessionId', authMiddleware(['physician']), SessionController.revokeSession);

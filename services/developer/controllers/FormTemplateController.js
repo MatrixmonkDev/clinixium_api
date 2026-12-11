@@ -431,6 +431,24 @@ class FormTemplateController {
         });
       }
 
+      // Check if form has at least one field
+      const fields = await FormField.findByFormTemplateId(id);
+      if (!fields || fields.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Form must have at least one field before submitting for approval',
+        });
+      }
+
+      // Check if form has at least one category
+      const categories = await FormTemplateCategory.findByFormTemplateId(id);
+      if (!categories || categories.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Form must have at least one category before submitting for approval',
+        });
+      }
+
       // Update status to pending approval
       await FormTemplate.update(id, { status: 'pending_approval' });
 
