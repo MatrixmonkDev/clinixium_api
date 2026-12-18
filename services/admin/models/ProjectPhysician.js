@@ -179,13 +179,102 @@ class ProjectPhysician {
   }
 
   /**
+   * List physicians for a project with SANITIZED data (for developers)
+   * Returns only professional information, no personal identifiers
+   */
+  static async listByProjectSanitized(projectId, status = null) {
+    let query = `
+      SELECT pp.*,
+             p.id as physician_id, p.uuid,
+             p.anonymous_name,
+             p.professional_title, p.career_start_year,
+             p.board_certified,
+             p.is_approved, p.status as physician_status
+      FROM project_physicians pp
+      JOIN physicians p ON pp.physician_id = p.id
+      WHERE pp.project_id = ? AND pp.record_status = 1
+    `;
+    const params = [projectId];
+
+    if (status) {
+      query += ' AND pp.status = ?';
+      params.push(status);
+    }
+
+    query += ' ORDER BY pp.requested_at DESC';
+
+    const [rows] = await pool.execute(query, params);
+
+    // Fetch professional data for each physician (sanitized only)
+    for (const row of rows) {
+      const physicianId = row.physician_id;
+
+      // Get primary specialty from physician_departments (is_primary = 1)
+      const [primarySpecialty] = await pool.execute(
+        `SELECT md.name as department_name
+         FROM physician_departments pd
+         LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+         WHERE pd.physician_id = ? AND pd.is_primary = 1 AND pd.status = 1
+         LIMIT 1`,
+        [physicianId]
+      );
+
+      // Get medical departments (for specialty info)
+      const [departments] = await pool.execute(
+        `SELECT pd.*, md.name as department_name
+         FROM physician_departments pd
+         LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+         WHERE pd.physician_id = ? AND pd.status = 1`,
+        [physicianId]
+      );
+
+      // Get medical categories (for sub-specialty and sub-sub-specialty info)
+      const [categories] = await pool.execute(
+        `SELECT pc.*, mc.name as category_name, mc.parent_id
+         FROM physician_categories pc
+         LEFT JOIN medical_categories mc ON pc.medical_category_id = mc.id
+         WHERE pc.physician_id = ? AND pc.status = 1`,
+        [physicianId]
+      );
+
+      // Get country name from country_codes
+      const [country] = await pool.execute(
+        `SELECT cc.name as country_name, cc.code as country_code
+         FROM country_codes cc
+         WHERE cc.id = (SELECT country_code_id FROM physicians WHERE id = ?)`,
+        [physicianId]
+      );
+
+      // Get AI annotation experience
+      const [aiExp] = await pool.execute(
+        `SELECT ae.name as experience_name, ae.description as experience_description
+         FROM physician_ai_experiences pae
+         LEFT JOIN ai_annotation_experiences ae ON pae.ai_annotation_experience_id = ae.id
+         WHERE pae.physician_id = ? AND pae.status = 1
+         LIMIT 1`,
+        [physicianId]
+      );
+
+      row.primary_specialty = primarySpecialty[0]?.department_name || null;
+      row.departments = departments;
+      row.categories = categories;
+      row.country_name = country[0]?.country_name || null;
+      row.country_code = country[0]?.country_code || null;
+      row.ai_annotation_experience = aiExp[0]?.experience_name || null;
+      row.ai_annotation_experience_description = aiExp[0]?.experience_description || null;
+    }
+
+    return rows;
+  }
+
+  /**
    * List projects for a physician
    * Shows all projects where physician's medical_department_id matches project's medical_department_id
    * Does NOT require physician to have requested access (shows all available projects)
    */
   static async listByPhysician(physicianId, status = null) {
     let query = `
-      SELECT vp.id as project_id, vp.project_code, vp.project_title, vp.description, vp.thumbnail,
+      SELECT vp.id as project_id, vp.project_code, vp.project_title, vp.url_slug, vp.description, vp.thumbnail,
              vp.validation_objective, vp.workspace_available_from,
              vp.workspace_available_until, vp.physician_access_expiry, vp.status as project_status,
              vp.use_kasm,

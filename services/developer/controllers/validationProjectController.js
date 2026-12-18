@@ -7,7 +7,7 @@ import WorkspaceAccessLog from '../../admin/models/WorkspaceAccessLog.js';
 class ValidationProjectController {
   static async recalculateBudget(connection, projectId) {
     const [rows] = await connection.execute(
-      `SELECT vp.developer_hourly_rate, vp.base_hourly_rate, vp.platform_fee_percent, vp.physician_count,
+      `SELECT vp.developer_hourly_rate, vp.base_hourly_rate, vp.physician_count,
               md.physician_base_hourly_rate,
               pvs.hours_per_physician
        FROM validation_projects vp
@@ -20,7 +20,6 @@ class ValidationProjectController {
 
     const developerRate = Number(rows[0].developer_hourly_rate || rows[0].base_hourly_rate || 0);
     const physicianRate = Number(rows[0].physician_base_hourly_rate || 0);
-    const feePct = Number(rows[0].platform_fee_percent || 0);
     const physicianCount = Number(rows[0].physician_count || 0);
     const hoursPerPhysician = Number(rows[0].hours_per_physician || 0);
     const reservedHours = hoursPerPhysician * physicianCount;
@@ -29,9 +28,6 @@ class ValidationProjectController {
     // If physician rate is not set, compensation is 0 (requires department admin to set physician rate)
     const physicianCompensation = physicianRate > 0 ? physicianRate * reservedHours : 0;
 
-    // Platform fee is calculated as percentage of physician compensation
-    const platformFeeAmount = physicianCompensation > 0 ? physicianCompensation * (feePct / 100) : 0;
-
     // Total cost is what developer pays (developer rate * hours)
     const totalEstimatedCost = developerRate * reservedHours;
 
@@ -39,16 +35,14 @@ class ValidationProjectController {
       `UPDATE validation_projects SET
         reserved_hours = ?,
         physician_compensation = ?,
-        platform_fee_amount = ?,
         total_estimated_cost = ?
        WHERE id = ?`,
-      [reservedHours, physicianCompensation, platformFeeAmount, totalEstimatedCost, projectId]
+      [reservedHours, physicianCompensation, totalEstimatedCost, projectId]
     );
 
     return {
       reserved_hours: reservedHours,
       physician_compensation: physicianCompensation,
-      platform_fee_amount: platformFeeAmount,
       total_estimated_cost: totalEstimatedCost,
       physician_rate_set: physicianRate > 0,
       warning: physicianRate <= 0 ? 'Physician hourly rate not set in department. Physician compensation will be 0 until rate is configured.' : null
@@ -82,7 +76,7 @@ class ValidationProjectController {
     const avgMinutesPerForm = mappings.length ? formMinutesSum / mappings.length : 0;
 
     const [proj] = await connection.execute(
-      `SELECT vp.physician_count, pvs.total_cases, pvs.independent_review_count
+      `SELECT vp.physician_count, pvs.total_cases
        FROM validation_projects vp
        LEFT JOIN project_volume_settings pvs ON pvs.project_id = vp.id
        WHERE vp.id = ?`,
@@ -91,33 +85,46 @@ class ValidationProjectController {
 
     const physicianCount = Number(proj[0]?.physician_count || 0);
     const totalCases = Number(proj[0]?.total_cases || mappedCases);
-    const independentReviews = Number(proj[0]?.independent_review_count || 1);
     if (!physicianCount || !totalCases) return null;
 
-    // Use sum-based calculation instead of average-based for more accurate time estimation
+    // Weighted approach: Calculate based on actual total form time
     const totalFormMinutes = formMinutesSum; // Sum of all form times across all cases
-    const totalWorkMinutes = totalFormMinutes * independentReviews;
-    const hoursPerPhysician = Math.round((totalWorkMinutes / 60 / physicianCount) * 100) / 100;
+    
+    // Add 10% buffer for overhead (switching between forms, breaks, etc.)
+    const BUFFER_PERCENT = 0.10;
+    const bufferedMinutes = totalFormMinutes * (1 + BUFFER_PERCENT);
+    const bufferedHours = bufferedMinutes / 60;
+    
+    // Calculate hours per physician (with buffer)
+    const hoursPerPhysician = Math.round((bufferedHours / physicianCount) * 100) / 100;
+    
+    // Calculate forms per hour (weighted by actual distribution)
     const formsPerHour = avgMinutesPerForm > 0
       ? Math.round((60 / avgMinutesPerForm) * 100) / 100
       : 0;
+    
+    // Calculate max forms per physician
+    const maxFormsPerPhysician = hoursPerPhysician * formsPerHour;
 
     await connection.execute(
       `UPDATE project_volume_settings SET
          hours_per_physician = ?,
-         forms_per_hour = ?
+         forms_per_hour = ?,
+         max_forms_per_physician = ?
        WHERE project_id = ?`,
-      [hoursPerPhysician, formsPerHour, projectId]
+      [hoursPerPhysician, formsPerHour, Math.floor(maxFormsPerPhysician), projectId]
     );
 
     return {
       estimated_completion_time_minutes: avgMinutesPerForm,
       estimated_minutes_per_case: Math.round(avgMinutesPerCase * 100) / 100,
       total_form_minutes: totalFormMinutes,
-      total_work_minutes: totalWorkMinutes,
+      buffered_minutes: bufferedMinutes,
+      buffer_percent: BUFFER_PERCENT * 100,
+      total_work_minutes: bufferedMinutes,
       hours_per_physician: hoursPerPhysician,
       forms_per_hour: formsPerHour,
-      total_review_minutes: Math.round(totalWorkMinutes * 100) / 100
+      max_forms_per_physician: Math.floor(maxFormsPerPhysician)
     };
   }
 
@@ -134,10 +141,30 @@ class ValidationProjectController {
     );
   }
 
-  static async syncProjectCases(connection, projectId, totalCases, prefix, now) {
-    const casePrefix = (prefix && String(prefix).trim()) || 'CASE';
+  static async generateUrlSlug(projectTitle) {
+    // Generate URL-friendly slug from project title
+    let slug = (projectTitle || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, '') // Remove special characters
+      .replace(/\s+/g, '-') // Replace spaces with hyphens
+      .replace(/-+/g, '-') // Replace multiple hyphens with single hyphen
+      .substring(0, 200); // Limit to 200 characters
+
+    return slug || 'project';
+  }
+
+  static async syncProjectCases(connection, projectId, totalCases, projectTitle, now) {
+    // Generate prefix from project title (uppercase, alphanumeric only)
+    const cleanTitle = (projectTitle || 'CASE')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .substring(0, 10); // Limit to 10 characters
+    
+    const casePrefix = cleanTitle || 'CASE';
+    
     const [existing] = await connection.execute(
-      'SELECT id, case_number FROM project_cases WHERE project_id = ? ORDER BY case_number',
+      'SELECT id, case_number, case_code FROM project_cases WHERE project_id = ? ORDER BY case_number',
       [projectId]
     );
 
@@ -155,24 +182,36 @@ class ValidationProjectController {
       }
     } else if (target > currentCount) {
       for (let i = currentCount + 1; i <= target; i++) {
-        const caseCode = `${casePrefix}-${String(i).padStart(6, '0')}`;
+        // Generate unique case code with random number
+        let caseCode;
+        let isUnique = false;
+        let attempts = 0;
+        
+        while (!isUnique && attempts < 10) {
+          const randomNum = Math.floor(Math.random() * 90000) + 10000; // 5-digit random number (10000-99999)
+          caseCode = `${casePrefix}-${randomNum}`;
+          
+          // Check if this case_code already exists for this project
+          const [existingCode] = await connection.execute(
+            'SELECT id FROM project_cases WHERE project_id = ? AND case_code = ?',
+            [projectId, caseCode]
+          );
+          
+          if (!existingCode.length) {
+            isUnique = true;
+          }
+          attempts++;
+        }
+        
+        // Fallback to sequential if random generation fails
+        if (!isUnique) {
+          caseCode = `${casePrefix}-${String(i).padStart(6, '0')}`;
+        }
+        
         await connection.execute(
           `INSERT INTO project_cases (project_id, case_code, case_number, created_at)
            VALUES (?, ?, ?, ?)`,
           [projectId, caseCode, i, now]
-        );
-      }
-    }
-
-    if (prefix) {
-      const [cases] = await connection.execute(
-        'SELECT id, case_number FROM project_cases WHERE project_id = ?',
-        [projectId]
-      );
-      for (const c of cases) {
-        await connection.execute(
-          'UPDATE project_cases SET case_code = ? WHERE id = ?',
-          [`${casePrefix}-${String(c.case_number).padStart(6, '0')}`, c.id]
         );
       }
     }
@@ -214,7 +253,6 @@ class ValidationProjectController {
         medical_department_id,
         specializations,
         developer_hourly_rate,
-        platform_fee_percent,
         is_draft = true
       } = req.body;
 
@@ -251,7 +289,6 @@ class ValidationProjectController {
 
       const baseHourlyRate = Number(departmentData[0].base_hourly_rate || 100);
       const hourlyRate = developer_hourly_rate != null ? Number(developer_hourly_rate) : baseHourlyRate;
-      const feePercent = platform_fee_percent != null ? Number(platform_fee_percent) : 15;
 
       if (hourlyRate < baseHourlyRate) {
         await connection.rollback();
@@ -262,6 +299,9 @@ class ValidationProjectController {
       }
 
       const now = new Date();
+
+      // Generate URL slug from project title
+      const urlSlug = await ValidationProjectController.generateUrlSlug(project_title);
 
       let projectId = project_id;
       let projectCode = null;
@@ -297,6 +337,7 @@ class ValidationProjectController {
         await connection.execute(
           `UPDATE validation_projects SET
             project_title = ?,
+            url_slug = ?,
             internal_reference = ?,
             description = ?,
             thumbnail = ?,
@@ -308,11 +349,11 @@ class ValidationProjectController {
             medical_department_id = ?,
             base_hourly_rate = ?,
             developer_hourly_rate = ?,
-            platform_fee_percent = ?,
             updated_at = ?
           WHERE id = ?`,
           [
             project_title,
+            urlSlug,
             internal_reference || null,
             description || null,
             thumbnail || null,
@@ -324,7 +365,6 @@ class ValidationProjectController {
             medical_department_id,
             baseHourlyRate,
             hourlyRate,
-            feePercent,
             now,
             project_id
           ]
@@ -335,17 +375,17 @@ class ValidationProjectController {
 
         const [result] = await connection.execute(
           `INSERT INTO validation_projects (
-            project_code, project_title, internal_reference, description, thumbnail,
+            project_code, project_title, url_slug, internal_reference, description, thumbnail,
             validation_objective, physician_instructions,
             start_date, deadline, priority,
             developer_id, medical_department_id, base_hourly_rate, developer_hourly_rate,
-            platform_fee_percent,
-            physician_count, reserved_hours, physician_compensation, platform_fee_amount, total_estimated_cost,
+            physician_count, reserved_hours, physician_compensation, total_estimated_cost,
             use_kasm, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             projectCode,
             project_title,
+            urlSlug,
             internal_reference || null,
             description || null,
             thumbnail || null,
@@ -358,8 +398,6 @@ class ValidationProjectController {
             medical_department_id,
             baseHourlyRate,
             hourlyRate,
-            feePercent,
-            0,
             0,
             0,
             0,
@@ -388,7 +426,6 @@ class ValidationProjectController {
           project_code: projectCode,
           base_hourly_rate: baseHourlyRate,
           developer_hourly_rate: hourlyRate,
-          platform_fee_percent: feePercent,
           ...budget,
           step: 1,
           is_draft
@@ -406,44 +443,51 @@ class ValidationProjectController {
   // CALCULATE VOLUME METRICS (Live Auto-calculation)
   // ============================================
   static async calculateVolumeMetrics(req, res, next) {
+    const connection = await pool.getConnection();
     try {
-      const {
-        total_cases,
-        forms_per_case,
-        physician_count,
-        avg_form_minutes = 15 // Default 15 minutes per form
-      } = req.body;
+      const { project_id } = req.body;
 
-      // Validate required fields
-      if (!total_cases || !forms_per_case || !physician_count) {
+      if (!project_id) {
         return res.status(400).json({
           success: false,
-          message: 'total_cases, forms_per_case, and physician_count are required'
+          message: 'project_id is required'
         });
       }
 
-      // Calculate metrics
-      const totalForms = total_cases * forms_per_case;
-      const totalWorkMinutes = totalForms * avg_form_minutes;
-      const totalWorkHours = totalWorkMinutes / 60;
-      const hoursPerPhysician = totalWorkHours / physician_count;
-      const formsPerHour = 60 / avg_form_minutes;
-      const maxFormsPerPhysician = hoursPerPhysician * formsPerHour;
+      // Read metrics from database (calculated in Step 3)
+      const [volumeSettings] = await connection.execute(
+        `SELECT hours_per_physician, forms_per_hour, max_forms_per_physician, total_cases, forms_per_case
+         FROM project_volume_settings
+         WHERE project_id = ?`,
+        [project_id]
+      );
+
+      if (!volumeSettings.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Volume settings not found. Please complete Step 3 first.'
+        });
+      }
+
+      const settings = volumeSettings[0];
+      const totalForms = (settings.total_cases || 0) * (settings.forms_per_case || 1);
+      const totalWorkHours = (settings.hours_per_physician || 0) * (settings.max_forms_per_physician || 0) / (settings.forms_per_hour || 1);
 
       res.status(200).json({
         success: true,
         data: {
-          hours_per_physician: parseFloat(hoursPerPhysician.toFixed(2)),
-          forms_per_hour: parseFloat(formsPerHour.toFixed(2)),
-          max_forms_per_physician: Math.floor(maxFormsPerPhysician),
+          hours_per_physician: parseFloat(settings.hours_per_physician || 0),
+          forms_per_hour: parseFloat(settings.forms_per_hour || 0),
+          max_forms_per_physician: Math.floor(settings.max_forms_per_physician || 0),
           total_forms: totalForms,
           total_work_hours: parseFloat(totalWorkHours.toFixed(2)),
-          calculation_note: `Based on ${avg_form_minutes} minutes average per form. Step 3 will recalculate using actual form times from mapped forms.`
+          note: 'Metrics calculated in Step 3 using actual form estimation times.'
         }
       });
-
     } catch (error) {
       next(error);
+    } finally {
+      connection.release();
     }
   }
 
@@ -464,10 +508,6 @@ class ValidationProjectController {
         volume_settings,
         total_cases,
         forms_per_case,
-        hours_per_physician,
-        forms_per_hour,
-        max_forms_per_physician,
-        independent_review_count,
         is_draft = true
       } = req.body;
 
@@ -481,11 +521,7 @@ class ValidationProjectController {
       const vs = volume_settings || {};
       const volume = {
         total_cases: vs.total_cases ?? total_cases ?? 0,
-        forms_per_case: vs.forms_per_case ?? forms_per_case ?? 1,
-        hours_per_physician: vs.hours_per_physician ?? hours_per_physician ?? 0,
-        forms_per_hour: vs.forms_per_hour ?? forms_per_hour ?? 0,
-        max_forms_per_physician: vs.max_forms_per_physician ?? max_forms_per_physician ?? 0,
-        independent_review_count: vs.independent_review_count ?? independent_review_count ?? 1
+        forms_per_case: vs.forms_per_case ?? forms_per_case ?? 1
       };
 
       if (!is_draft) {
@@ -500,7 +536,7 @@ class ValidationProjectController {
       await connection.beginTransaction();
 
       const [project] = await connection.execute(
-        'SELECT id, anonymized_case_id_prefix FROM validation_projects WHERE id = ? AND developer_id = ?',
+        'SELECT id, project_title FROM validation_projects WHERE id = ? AND developer_id = ?',
         [project_id, developerId]
       );
 
@@ -512,6 +548,7 @@ class ValidationProjectController {
         });
       }
 
+      const projectTitle = project[0].project_title;
       const now = new Date();
       await connection.execute(
         `UPDATE validation_projects SET physician_count = ?, updated_at = ? WHERE id = ?`,
@@ -558,46 +595,26 @@ class ValidationProjectController {
         );
       }
 
-      // Auto-calculate volume metrics if not provided
-      const avgFormMinutes = 15; // Default 15 minutes per form (Step 3 will use actual form times)
-      const totalForms = (volume.total_cases || 0) * (volume.forms_per_case || 1);
-      const totalWorkMinutes = totalForms * avgFormMinutes;
-      const totalWorkHours = totalWorkMinutes / 60;
-      const hoursPerPhysician = physician_count > 0 ? totalWorkHours / physician_count : 0;
-      const formsPerHour = 60 / avgFormMinutes;
-      const maxFormsPerPhysician = hoursPerPhysician * formsPerHour;
-
       await connection.execute(
         `INSERT INTO project_volume_settings (
-           project_id, total_cases, forms_per_case, hours_per_physician,
-           forms_per_hour, max_forms_per_physician, independent_review_count, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           project_id, total_cases, forms_per_case, created_at
+         ) VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            total_cases = VALUES(total_cases),
-           forms_per_case = VALUES(forms_per_case),
-           hours_per_physician = VALUES(hours_per_physician),
-           forms_per_hour = VALUES(forms_per_hour),
-           max_forms_per_physician = VALUES(max_forms_per_physician),
-           independent_review_count = VALUES(independent_review_count)`,
+           forms_per_case = VALUES(forms_per_case)`,
         [
           project_id,
           volume.total_cases || 0,
           volume.forms_per_case || 1,
-          volume.hours_per_physician || hoursPerPhysician,
-          volume.forms_per_hour || formsPerHour,
-          volume.max_forms_per_physician || Math.floor(maxFormsPerPhysician),
-          volume.independent_review_count || 1,
           now
         ]
       );
-
-      console.log('Step 2: Auto-calculated metrics - hours_per_physician:', hoursPerPhysician, 'forms_per_hour:', formsPerHour, 'max_forms_per_physician:', Math.floor(maxFormsPerPhysician));
 
       await ValidationProjectController.syncProjectCases(
         connection,
         project_id,
         volume.total_cases,
-        project[0].anonymized_case_id_prefix,
+        projectTitle,
         now
       );
 
@@ -637,10 +654,6 @@ class ValidationProjectController {
       const {
         project_id,
         kasm_workspace_url,
-        kasm_workspace_reference,
-        kasm_link_valid_until,
-        checklist_confirmed,
-        anonymized_case_id_prefix,
         workspace_available_from,
         workspace_available_until,
         physician_access_expiry,
@@ -691,19 +704,11 @@ class ValidationProjectController {
         }
       }
 
-      // Require checklist confirmation for Kasm projects (new logic)
-      if (kasm_workspace_url && !checklist_confirmed) {
-        return res.status(400).json({
-          success: false,
-          message: 'Kasm setup checklist must be confirmed when using Kasm workspace'
-        });
-      }
-
       if (!is_draft) {
-        if (!kasm_workspace_url || !kasm_workspace_reference || !physician_access_expiry || !physician_login_instructions) {
+        if (!kasm_workspace_url || !physician_access_expiry || !physician_login_instructions) {
           return res.status(400).json({
             success: false,
-            message: 'Kasm workspace URL, workspace reference, physician access expiry and login instructions are required'
+            message: 'Kasm workspace URL, physician access expiry and login instructions are required'
           });
         }
       }
@@ -737,7 +742,6 @@ class ValidationProjectController {
 
       const formsPerCase = Number(project[0].forms_per_case || 1);
       const now = new Date();
-      const casePrefix = (anonymized_case_id_prefix && String(anonymized_case_id_prefix).trim()) || 'CASE';
 
       // Handle Kasm host management (new logic)
       let kasmHostId = null;
@@ -745,21 +749,16 @@ class ValidationProjectController {
         const host = await KasmHost.findOrCreate(developerId, parsedUrl.host);
         kasmHostId = host.id;
 
-        // Confirm checklist on host
-        if (checklist_confirmed) {
-          await KasmHost.confirmChecklist(host.id);
-        }
+        // Auto-confirm checklist when Kasm URL is valid
+        await KasmHost.confirmChecklist(host.id);
       }
 
       await connection.execute(
         `UPDATE validation_projects SET
           use_kasm = ?,
           kasm_workspace_url = ?,
-          kasm_workspace_reference = ?,
           kasm_host_id = ?,
-          kasm_link_valid_until = ?,
           kasm_link_updated_at = ?,
-          anonymized_case_id_prefix = ?,
           workspace_available_from = ?,
           workspace_available_until = ?,
           physician_access_expiry = ?,
@@ -771,11 +770,8 @@ class ValidationProjectController {
         [
           kasm_workspace_url ? 1 : 0,
           parsedUrl ? parsedUrl.url : null,
-          kasm_workspace_reference || null,
           kasmHostId,
-          kasm_link_valid_until || null,
           parsedUrl ? now : null,
-          casePrefix,
           workspace_available_from || null,
           workspace_available_until || null,
           physician_access_expiry || null,
@@ -786,17 +782,6 @@ class ValidationProjectController {
           project_id
         ]
       );
-
-      const [cases] = await connection.execute(
-        'SELECT id, case_number FROM project_cases WHERE project_id = ?',
-        [project_id]
-      );
-      for (const c of cases) {
-        await connection.execute(
-          'UPDATE project_cases SET case_code = ? WHERE id = ?',
-          [`${casePrefix}-${String(c.case_number).padStart(6, '0')}`, c.id]
-        );
-      }
 
       await connection.execute('DELETE FROM project_case_form_mapping WHERE project_id = ?', [project_id]);
 
@@ -886,7 +871,6 @@ class ValidationProjectController {
           form_workload: formWorkload,
           kasm_host_id: kasmHostId,
           host_status: kasmHostId ? 'pending' : null,
-          kasm_link_valid_until: kasm_link_valid_until || null,
           ...budget,
           step: 3,
           is_draft
@@ -910,7 +894,6 @@ class ValidationProjectController {
       const {
         project_id,
         developer_hourly_rate,
-        platform_fee_percent,
         is_draft = true
       } = req.body;
 
@@ -938,7 +921,6 @@ class ValidationProjectController {
 
       const baseRate = Number(project[0].base_hourly_rate);
       const hourlyRate = developer_hourly_rate != null ? Number(developer_hourly_rate) : baseRate;
-      const feePercent = platform_fee_percent != null ? Number(platform_fee_percent) : 15;
 
       if (hourlyRate < baseRate) {
         await connection.rollback();
@@ -952,10 +934,9 @@ class ValidationProjectController {
       await connection.execute(
         `UPDATE validation_projects SET
           developer_hourly_rate = ?,
-          platform_fee_percent = ?,
           updated_at = ?
         WHERE id = ?`,
-        [hourlyRate, feePercent, now, project_id]
+        [hourlyRate, now, project_id]
       );
 
       const budget = await ValidationProjectController.recalculateBudget(connection, project_id);
@@ -968,7 +949,6 @@ class ValidationProjectController {
           project_id,
           base_hourly_rate: baseRate,
           developer_hourly_rate: hourlyRate,
-          platform_fee_percent: feePercent,
           ...budget,
           step: 1,
           is_draft
@@ -1227,19 +1207,269 @@ class ValidationProjectController {
         if (rule.rule_type === 'certification') eligibility.required_certifications = rule.rule_value;
       });
 
-      // Get assigned physicians for this project
+      // Get assigned physicians for this project (sanitized data for developers)
       const [physicians] = await connection.execute(
         `SELECT pp.*,
-                p.id as physician_id, p.uuid, p.email, p.first_name, p.last_name,
-                p.professional_title, p.primary_specialty, p.career_start_year,
-                p.npi_number, p.identity_status, p.is_approved, p.status as physician_status,
-                p.profile_photo_path, p.board_certified, p.ai_annotation_experience
+                p.id as physician_id, p.uuid,
+                p.anonymous_name,
+                p.professional_title, p.career_start_year,
+                p.board_certified,
+                p.is_approved, p.status as physician_status
          FROM project_physicians pp
          JOIN physicians p ON pp.physician_id = p.id
          WHERE pp.project_id = ? AND pp.record_status = 1
          ORDER BY pp.requested_at DESC`,
         [project_id]
       );
+
+      // Fetch departments and categories for each physician
+      for (const physician of physicians) {
+        const physicianId = physician.physician_id;
+
+        // Get primary specialty from physician_departments
+        const [primarySpecialty] = await connection.execute(
+          `SELECT md.name as department_name
+           FROM physician_departments pd
+           LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+           WHERE pd.physician_id = ? AND pd.is_primary = 1 AND pd.status = 1
+           LIMIT 1`,
+          [physicianId]
+        );
+
+        // Get medical departments
+        const [departments] = await connection.execute(
+          `SELECT pd.*, md.name as department_name
+           FROM physician_departments pd
+           LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+           WHERE pd.physician_id = ? AND pd.status = 1`,
+          [physicianId]
+        );
+
+        // Get medical categories
+        const [categories] = await connection.execute(
+          `SELECT pc.*, mc.name as category_name, mc.parent_id
+           FROM physician_categories pc
+           LEFT JOIN medical_categories mc ON pc.medical_category_id = mc.id
+           WHERE pc.physician_id = ? AND pc.status = 1`,
+          [physicianId]
+        );
+
+        // Get country name from country_codes
+        const [country] = await connection.execute(
+          `SELECT cc.name as country_name, cc.code as country_code
+           FROM country_codes cc
+           WHERE cc.id = (SELECT country_code_id FROM physicians WHERE id = ?)`,
+          [physicianId]
+        );
+
+        // Get AI annotation experience
+        const [aiExp] = await connection.execute(
+          `SELECT ae.name as experience_name, ae.description as experience_description
+           FROM physician_ai_experiences pae
+           LEFT JOIN ai_annotation_experiences ae ON pae.ai_annotation_experience_id = ae.id
+           WHERE pae.physician_id = ? AND pae.status = 1
+           LIMIT 1`,
+          [physicianId]
+        );
+
+        physician.primary_specialty = primarySpecialty[0]?.department_name || null;
+        physician.departments = departments;
+        physician.categories = categories;
+        physician.country_name = country[0]?.country_name || null;
+        physician.country_code = country[0]?.country_code || null;
+        physician.ai_annotation_experience = aiExp[0]?.experience_name || null;
+        physician.ai_annotation_experience_description = aiExp[0]?.experience_description || null;
+      }
+
+      // Remove physician_compensation from developer response (admin-only field)
+      const { physician_compensation, ...projectData } = project[0];
+
+      res.status(200).json({
+        success: true,
+        data: {
+          project: projectData,
+          specializations,
+          eligibility_rules: eligibilityRules,
+          eligibility,
+          volume_settings: volumeSettings[0] || null,
+          terms_acceptance: termsAcceptance[0] || null,
+          checklist,
+          cases: casesWithForms,
+          physicians
+        }
+      });
+    } catch (error) {
+      next(error);
+    } finally {
+      connection.release();
+    }
+  }
+
+  // ============================================
+  // GET PROJECT BY URL SLUG (Full summary data)
+  // ============================================
+  static async getProjectBySlug(req, res, next) {
+    const connection = await pool.getConnection();
+    try {
+      const developerId = req.user.id;
+      const { url_slug } = req.params;
+
+      const [project] = await connection.execute(
+        `SELECT vp.*, md.name as department_name
+         FROM validation_projects vp
+         LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
+         WHERE vp.url_slug = ? AND vp.developer_id = ?`,
+        [url_slug, developerId]
+      );
+
+      if (!project.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      const projectId = project[0].id;
+
+      const [specializations] = await connection.execute(
+        `SELECT ps.*, mc.name as category_name, mc.parent_id
+         FROM project_specializations ps
+         LEFT JOIN medical_categories mc ON ps.medical_category_id = mc.id
+         WHERE ps.project_id = ?`,
+        [projectId]
+      );
+
+      const [eligibilityRules] = await connection.execute(
+        'SELECT * FROM project_eligibility_rules WHERE project_id = ?',
+        [projectId]
+      );
+
+      const [volumeSettings] = await connection.execute(
+        'SELECT * FROM project_volume_settings WHERE project_id = ?',
+        [projectId]
+      );
+
+      const [termsAcceptance] = await connection.execute(
+        'SELECT * FROM project_terms_acceptance WHERE project_id = ?',
+        [projectId]
+      );
+
+      const [checklist] = await connection.execute(
+        'SELECT * FROM project_submission_checklist WHERE project_id = ? ORDER BY sort_order',
+        [projectId]
+      );
+
+      const [cases] = await connection.execute(
+        'SELECT * FROM project_cases WHERE project_id = ? ORDER BY case_number',
+        [projectId]
+      );
+
+      const [caseFormMappings] = await connection.execute(
+        `SELECT pcfm.*, ft.title as form_title, ft.estimated_completion_time
+         FROM project_case_form_mapping pcfm
+         LEFT JOIN form_templates ft ON pcfm.form_template_id = ft.id
+         WHERE pcfm.project_id = ?
+         ORDER BY pcfm.case_id, pcfm.form_order`,
+        [projectId]
+      );
+
+      const caseMap = {};
+      caseFormMappings.forEach((mapping) => {
+        if (!caseMap[mapping.case_id]) caseMap[mapping.case_id] = [];
+        caseMap[mapping.case_id].push(mapping);
+      });
+
+      const casesWithForms = cases.map((c) => ({
+        ...c,
+        form_mappings: caseMap[c.id] || []
+      }));
+
+      const eligibility = {
+        minimum_years_experience: null,
+        minimum_platform_rating: null,
+        state_licensing_requirement: null,
+        required_certifications: null
+      };
+      eligibilityRules.forEach((rule) => {
+        if (rule.rule_type === 'experience') eligibility.minimum_years_experience = rule.rule_value;
+        if (rule.rule_type === 'rating') eligibility.minimum_platform_rating = rule.rule_value;
+        if (rule.rule_type === 'license') eligibility.state_licensing_requirement = rule.rule_value;
+        if (rule.rule_type === 'certification') eligibility.required_certifications = rule.rule_value;
+      });
+
+      // Get assigned physicians for this project (sanitized data for developers)
+      const [physicians] = await connection.execute(
+        `SELECT pp.*,
+                p.id as physician_id, p.uuid,
+                p.anonymous_name,
+                p.professional_title, p.career_start_year,
+                p.board_certified, p.ai_annotation_experience,
+                p.is_approved, p.status as physician_status
+         FROM project_physicians pp
+         JOIN physicians p ON pp.physician_id = p.id
+         WHERE pp.project_id = ? AND pp.record_status = 1
+         ORDER BY pp.requested_at DESC`,
+        [projectId]
+      );
+
+      // Fetch departments and categories for each physician
+      for (const physician of physicians) {
+        const physicianId = physician.physician_id;
+
+        // Get primary specialty from physician_departments
+        const [primarySpecialty] = await connection.execute(
+          `SELECT md.name as department_name
+           FROM physician_departments pd
+           LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+           WHERE pd.physician_id = ? AND pd.is_primary = 1 AND pd.status = 1
+           LIMIT 1`,
+          [physicianId]
+        );
+
+        // Get medical departments
+        const [departments] = await connection.execute(
+          `SELECT pd.*, md.name as department_name
+           FROM physician_departments pd
+           LEFT JOIN medical_departments md ON pd.medical_department_id = md.id
+           WHERE pd.physician_id = ? AND pd.status = 1`,
+          [physicianId]
+        );
+
+        // Get medical categories
+        const [categories] = await connection.execute(
+          `SELECT pc.*, mc.name as category_name, mc.parent_id
+           FROM physician_categories pc
+           LEFT JOIN medical_categories mc ON pc.medical_category_id = mc.id
+           WHERE pc.physician_id = ? AND pc.status = 1`,
+          [physicianId]
+        );
+
+        // Get country name from country_codes
+        const [country] = await connection.execute(
+          `SELECT cc.name as country_name, cc.code as country_code
+           FROM country_codes cc
+           WHERE cc.id = (SELECT country_code_id FROM physicians WHERE id = ?)`,
+          [physicianId]
+        );
+
+        // Get AI annotation experience
+        const [aiExp] = await connection.execute(
+          `SELECT ae.name as experience_name, ae.description as experience_description
+           FROM physician_ai_experiences pae
+           LEFT JOIN ai_annotation_experiences ae ON pae.ai_annotation_experience_id = ae.id
+           WHERE pae.physician_id = ? AND pae.status = 1
+           LIMIT 1`,
+          [physicianId]
+        );
+
+        physician.primary_specialty = primarySpecialty[0]?.department_name || null;
+        physician.departments = departments;
+        physician.categories = categories;
+        physician.country_name = country[0]?.country_name || null;
+        physician.country_code = country[0]?.country_code || null;
+        physician.ai_annotation_experience = aiExp[0]?.experience_name || null;
+        physician.ai_annotation_experience_description = aiExp[0]?.experience_description || null;
+      }
 
       // Remove physician_compensation from developer response (admin-only field)
       const { physician_compensation, ...projectData } = project[0];

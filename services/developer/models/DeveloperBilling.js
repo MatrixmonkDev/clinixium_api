@@ -8,6 +8,7 @@ class DeveloperBilling {
       organization_id,
       billing_email,
       billing_phone,
+      billing_country_code_id,
       billing_address,
       billing_city,
       billing_state,
@@ -20,10 +21,10 @@ class DeveloperBilling {
 
     const query = `
       INSERT INTO developer_billing (
-        developer_id, organization_id, billing_email, billing_phone,
+        developer_id, organization_id, billing_email, billing_phone, billing_country_code_id,
         billing_address, billing_city, billing_state, billing_zip_code,
         billing_country_id, tax_id, trial_ends_at, billing_status, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const now = getCurrentTimestampString();
@@ -32,6 +33,7 @@ class DeveloperBilling {
       organization_id,
       billing_email ?? null,
       billing_phone ?? null,
+      billing_country_code_id ?? null,
       billing_address ?? null,
       billing_city ?? null,
       billing_state ?? null,

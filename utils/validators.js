@@ -138,6 +138,7 @@ const developerUpdateProfileSchema = Joi.object({
   // Step 4: Billing Details
   billing_email: Joi.string().email().allow('', null),
   billing_phone: Joi.string().max(20).allow('', null),
+  billing_country_code_id: Joi.number().integer().allow(null),
   billing_address: Joi.string().min(5).max(255).allow('', null),
   billing_city: Joi.string().min(2).max(100).allow('', null),
   billing_state: Joi.string().min(2).max(100).allow('', null),
@@ -192,10 +193,10 @@ const twoFactorSetupSchema = Joi.object({
 });
 
 const twoFactorVerifySchema = Joi.object({
-  two_factor_code: Joi.string().length(6).required().messages({
-    'string.length': '2FA code must be 6 digits',
+  two_factor_code: Joi.string().required().messages({
     'any.required': '2FA code is required',
   }),
+  use_recovery_code: Joi.boolean().default(false),
 });
 
 const resendVerificationEmailSchema = Joi.object({
@@ -238,6 +239,7 @@ const developerOnboardingStep3Schema = Joi.object({
 const developerOnboardingStep4Schema = Joi.object({
   billing_email: Joi.string().email().allow('', null),
   billing_phone: Joi.string().max(20).allow('', null),
+  billing_country_code_id: Joi.number().integer().allow(null),
   billing_address: Joi.string().min(5).max(255).allow('', null),
   billing_city: Joi.string().min(2).max(100).allow('', null),
   billing_state: Joi.string().min(2).max(100).allow('', null),
@@ -466,6 +468,71 @@ const kasmTestSessionSchema = Joi.object({
   user_id: Joi.string().optional(),
 });
 
+// Doc Type validation schemas
+const docTypeCreateSchema = Joi.object({
+  name: Joi.string().min(2).max(100).required().messages({
+    'string.min': 'Name must be at least 2 characters',
+    'string.max': 'Name must not exceed 100 characters',
+    'any.required': 'Name is required',
+  }),
+  description: Joi.string().allow('', null),
+  category: Joi.string().valid('identity', 'medical', 'profile', 'compliance').required().messages({
+    'any.required': 'Category is required',
+    'any.only': 'Category must be one of: identity, medical, profile, compliance',
+  }),
+  who_used: Joi.number().integer().valid(1, 2, 3).default(3).messages({
+    'any.only': 'who_used must be 1 (physician), 2 (developer), or 3 (both)',
+  }),
+  is_active: Joi.boolean().default(true),
+});
+
+const docTypeUpdateSchema = Joi.object({
+  name: Joi.string().min(2).max(100).messages({
+    'string.min': 'Name must be at least 2 characters',
+    'string.max': 'Name must not exceed 100 characters',
+  }),
+  description: Joi.string().allow('', null),
+  category: Joi.string().valid('identity', 'medical', 'profile', 'compliance').messages({
+    'any.only': 'Category must be one of: identity, medical, profile, compliance',
+  }),
+  who_used: Joi.number().integer().valid(1, 2, 3).messages({
+    'any.only': 'who_used must be 1 (physician), 2 (developer), or 3 (both)',
+  }),
+  is_active: Joi.boolean(),
+});
+
+// Agreement Template validation schemas
+const agreementTemplateCreateSchema = Joi.object({
+  doc_type_id: Joi.number().integer().required().messages({
+    'any.required': 'Document type ID is required',
+  }),
+  title: Joi.string().min(2).max(255).required().messages({
+    'string.min': 'Title must be at least 2 characters',
+    'string.max': 'Title must not exceed 255 characters',
+    'any.required': 'Title is required',
+  }),
+  content: Joi.string().required().messages({
+    'any.required': 'Content is required',
+  }),
+  version: Joi.string().max(20).allow(null).messages({
+    'string.max': 'Version must not exceed 20 characters',
+  }),
+  effective_date: Joi.date().iso().required().messages({
+    'any.required': 'Effective date is required',
+  }),
+});
+
+const agreementTemplateUpdateSchema = Joi.object({
+  title: Joi.string().min(2).max(255).messages({
+    'string.min': 'Title must be at least 2 characters',
+    'string.max': 'Title must not exceed 255 characters',
+  }),
+  content: Joi.string(),
+  version: Joi.string().max(20).allow(null),
+  effective_date: Joi.date().iso(),
+  is_current: Joi.boolean(),
+});
+
 export {
   registerSchema,
   loginSchema,
@@ -501,5 +568,9 @@ export {
   formApprovalSchema,
   formRequestCorrectionSchema,
   kasmTestSessionSchema,
+  docTypeCreateSchema,
+  docTypeUpdateSchema,
+  agreementTemplateCreateSchema,
+  agreementTemplateUpdateSchema,
   validate,
 };

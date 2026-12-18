@@ -15,7 +15,7 @@ class AdminValidationProjectController {
         FROM validation_projects vp
         LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
         LEFT JOIN developer_mst d ON vp.developer_id = d.id
-        WHERE 1=1
+        WHERE vp.status != 'draft'
       `;
       const params = [];
 
@@ -35,7 +35,7 @@ class AdminValidationProjectController {
 
       const [projects] = await connection.query(query, params);
 
-      let countQuery = 'SELECT COUNT(*) as total FROM validation_projects vp WHERE 1=1';
+      let countQuery = 'SELECT COUNT(*) as total FROM validation_projects vp WHERE vp.status != \'draft\'';
       const countParams = [];
       if (status) {
         countQuery += ' AND vp.status = ?';
@@ -164,6 +164,141 @@ class AdminValidationProjectController {
          WHERE pp.project_id = ? AND pp.record_status = 1
          ORDER BY pp.requested_at DESC`,
         [project_id]
+      );
+
+      const eligibility = {
+        minimum_years_experience: null,
+        minimum_platform_rating: null,
+        state_licensing_requirement: null,
+        required_certifications: null
+      };
+      eligibilityRules.forEach((rule) => {
+        if (rule.rule_type === 'experience') eligibility.minimum_years_experience = rule.rule_value;
+        if (rule.rule_type === 'rating') eligibility.minimum_platform_rating = rule.rule_value;
+        if (rule.rule_type === 'license') eligibility.state_licensing_requirement = rule.rule_value;
+        if (rule.rule_type === 'certification') eligibility.required_certifications = rule.rule_value;
+      });
+
+      res.status(200).json({
+        success: true,
+        data: {
+          project: project[0],
+          specializations,
+          eligibility_rules: eligibilityRules,
+          eligibility,
+          volume_settings: volumeSettings[0] || null,
+          terms_acceptance: termsAcceptance[0] || null,
+          checklist,
+          cases: casesWithForms,
+          physicians
+        }
+      });
+    } catch (error) {
+      next(error);
+    } finally {
+      connection.release();
+    }
+  }
+
+  // ============================================
+  // GET PROJECT DETAILS BY URL SLUG
+  // ============================================
+  static async getProjectBySlug(req, res, next) {
+    const connection = await pool.getConnection();
+    try {
+      const { url_slug } = req.params;
+
+      // Get basic project info
+      const [project] = await connection.execute(
+        `SELECT vp.*, md.name as department_name, md.physician_base_hourly_rate, d.user_name as developer_name, d.user_email as developer_email
+         FROM validation_projects vp
+         LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
+         LEFT JOIN developer_mst d ON vp.developer_id = d.id
+         WHERE vp.url_slug = ?`,
+        [url_slug]
+      );
+
+      if (!project.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      const projectId = project[0].id;
+
+      // Get volume settings
+      const [volumeSettings] = await connection.execute(
+        'SELECT * FROM project_volume_settings WHERE project_id = ?',
+        [projectId]
+      );
+
+      // Get terms acceptance
+      const [termsAcceptance] = await connection.execute(
+        'SELECT * FROM project_terms_acceptance WHERE project_id = ?',
+        [projectId]
+      );
+
+      // Get checklist
+      const [checklist] = await connection.execute(
+        'SELECT * FROM project_submission_checklist WHERE project_id = ? ORDER BY sort_order',
+        [projectId]
+      );
+
+      // Get specializations
+      const [specializations] = await connection.execute(
+        `SELECT ps.*, mc.name as category_name
+         FROM project_specializations ps
+         LEFT JOIN medical_categories mc ON ps.medical_category_id = mc.id
+         WHERE ps.project_id = ?`,
+        [projectId]
+      );
+
+      // Get eligibility rules
+      const [eligibilityRules] = await connection.execute(
+        'SELECT * FROM project_eligibility_rules WHERE project_id = ?',
+        [projectId]
+      );
+
+      // Get cases
+      const [cases] = await connection.execute(
+        'SELECT * FROM project_cases WHERE project_id = ? ORDER BY case_number',
+        [projectId]
+      );
+
+      // Get case form mappings
+      const [caseFormMappings] = await connection.execute(
+        `SELECT pcfm.*, ft.title as form_title, ft.estimated_completion_time
+         FROM project_case_form_mapping pcfm
+         LEFT JOIN form_templates ft ON pcfm.form_template_id = ft.id
+         WHERE pcfm.project_id = ?
+         ORDER BY pcfm.case_id, pcfm.form_order`,
+        [projectId]
+      );
+
+      const caseMap = {};
+      caseFormMappings.forEach((mapping) => {
+        if (!caseMap[mapping.case_id]) caseMap[mapping.case_id] = [];
+        caseMap[mapping.case_id].push(mapping);
+      });
+
+      const casesWithForms = cases.map((c) => ({
+        ...c,
+        form_mappings: caseMap[c.id] || []
+      }));
+
+      // Get assigned physicians for this project
+      const [physicians] = await connection.execute(
+        `SELECT pp.*,
+                p.id as physician_id, p.uuid, p.email, p.first_name, p.last_name,
+                p.professional_title, p.primary_specialty, p.career_start_year,
+                p.npi_number, p.identity_status, p.is_approved, p.status as physician_status,
+                p.profile_photo_path, p.board_certified, p.ai_annotation_experience
+         FROM project_physicians pp
+         JOIN physicians p ON pp.physician_id = p.id
+         WHERE pp.project_id = ? AND pp.record_status = 1
+         ORDER BY pp.requested_at DESC`,
+        [projectId]
       );
 
       const eligibility = {

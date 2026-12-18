@@ -209,7 +209,7 @@ class PhysicianAuthController {
 
   static async verifyTwoFactor(req, res, next) {
     try {
-      const { two_factor_code } = req.body;
+      const { two_factor_code, use_recovery_code } = req.body;
       const physicianId = req.user.id;
       const { ip, browser } = getRequestInfo(req);
       const deviceInfo = await getDeviceInfo(req);
@@ -231,17 +231,45 @@ class PhysicianAuthController {
         });
       }
 
-      if (!physician.two_factor_secret) {
-        return res.status(400).json({
-          success: false,
-          message: 'Two-factor authentication is not enabled for this account',
-        });
-      }
+      let isValid = false;
+      let remainingCodes = null;
 
-      const isValid = TwoFactorService.verifyToken(
-        physician.two_factor_secret.toString('utf8'),
-        two_factor_code
-      );
+      // If using recovery code
+      if (use_recovery_code === true) {
+        if (!physician.two_factor_recovery_codes) {
+          return res.status(400).json({
+            success: false,
+            message: 'No recovery codes available. Please regenerate your recovery codes.',
+          });
+        }
+
+        const result = TwoFactorService.verifyRecoveryCode(
+          physician.two_factor_recovery_codes,
+          two_factor_code
+        );
+
+        if (result.valid) {
+          isValid = true;
+          remainingCodes = result.remainingCodes;
+          // Update database with remaining codes
+          await Physician.update(physicianId, {
+            two_factor_recovery_codes: JSON.stringify(remainingCodes)
+          });
+        }
+      } else {
+        // Use normal TOTP verification
+        if (!physician.two_factor_secret) {
+          return res.status(400).json({
+            success: false,
+            message: 'Two-factor authentication is not enabled for this account',
+          });
+        }
+
+        isValid = TwoFactorService.verifyToken(
+          physician.two_factor_secret.toString('utf8'),
+          two_factor_code
+        );
+      }
 
       if (!isValid) {
         await LoginActivityService.logLoginAttempt('P', physicianId, ip, browser, 'failed', 'Invalid 2FA code');
@@ -285,10 +313,10 @@ class PhysicianAuthController {
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const profile_photo = physician.profile_photo_path ? `${baseUrl}${physician.profile_photo_path}` : null;
 
-      res.status(200).json({
+      const response = {
         success: true,
         two_factor_enabled: 1,
-        message: 'Two-factor verification successful',
+        message: use_recovery_code ? 'Recovery code verified successfully' : 'Two-factor verification successful',
         data: {
           accessToken,
           physician: {
@@ -303,7 +331,14 @@ class PhysicianAuthController {
             is_approved: physician.is_approved || 0,
           },
         },
-      });
+      };
+
+      // Add remaining recovery codes count if recovery code was used
+      if (use_recovery_code && remainingCodes !== null) {
+        response.data.remaining_recovery_codes = remainingCodes.length;
+      }
+
+      res.status(200).json(response);
     } catch (error) {
       next(error);
     }
@@ -538,9 +573,12 @@ class PhysicianAuthController {
         );
 
         const [step5ComplianceDocs] = await connection.execute(
-          `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+          `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+           at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+           at.version as agreement_version, at.effective_date as agreement_effective_date
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
+          LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
           LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
@@ -1390,6 +1428,106 @@ class PhysicianAuthController {
         message: 'Onboarding completed',
         data: physician,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Get Recovery Codes Status
+  static async getRecoveryCodesStatus(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const physician = await Physician.findById(physicianId);
+
+      if (!physician) {
+        return res.status(404).json({
+          success: false,
+          message: 'Physician not found',
+        });
+      }
+
+      const remainingCount = TwoFactorService.getRemainingCodesCount(physician.two_factor_recovery_codes);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          two_factor_enabled: !!physician.two_factor_enabled,
+          remaining_recovery_codes: remainingCount,
+          total_recovery_codes: 10,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Regenerate Recovery Codes
+  static async regenerateRecoveryCodes(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const physician = await Physician.findById(physicianId);
+
+      if (!physician) {
+        return res.status(404).json({
+          success: false,
+          message: 'Physician not found',
+        });
+      }
+
+      if (!physician.two_factor_enabled) {
+        return res.status(400).json({
+          success: false,
+          message: 'Two-factor authentication is not enabled',
+        });
+      }
+
+      const recoveryCodes = TwoFactorService.generateRecoveryCodes();
+
+      await Physician.update(physicianId, {
+        two_factor_recovery_codes: JSON.stringify(recoveryCodes)
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Recovery codes regenerated successfully. Please save these codes in a secure location.',
+        data: {
+          recoveryCodes,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Download Recovery Codes as PDF
+  static async downloadRecoveryCodesPDF(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const physician = await Physician.findById(physicianId);
+
+      if (!physician) {
+        return res.status(404).json({
+          success: false,
+          message: 'Physician not found',
+        });
+      }
+
+      if (!physician.two_factor_recovery_codes) {
+        return res.status(400).json({
+          success: false,
+          message: 'No recovery codes available',
+        });
+      }
+
+      const pdfBuffer = await TwoFactorService.generateRecoveryCodesPDF(
+        physician.two_factor_recovery_codes,
+        `${physician.first_name} ${physician.last_name}`,
+        physician.email
+      );
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="recovery-codes-${physician.uuid}.pdf"`);
+      res.send(pdfBuffer);
     } catch (error) {
       next(error);
     }

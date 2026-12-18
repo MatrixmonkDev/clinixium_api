@@ -25,7 +25,7 @@ class ProjectPhysicianController {
         });
       }
 
-      const physicians = await ProjectPhysician.listByProject(project_id, status);
+      const physicians = await ProjectPhysician.listByProjectSanitized(project_id, status);
 
       res.status(200).json({
         success: true,

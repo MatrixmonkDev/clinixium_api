@@ -39,7 +39,7 @@ DEVELOPER
 - Profile Management (View/Update/Change Password)
 - Login History Tracking
 - Session Management (View/Revoke Sessions)
-- Validation Project CRUD (Step 1-4 Setup/Publish/View/Delete - own projects)
+- Validation Project CRUD (Step 1-5 Setup/Publish/View/Delete - own projects)
 - Project Thumbnail Upload
 - Kasm Connection Testing (API Test/Session Test)
 - Workspace Link Rotation (for published projects)
@@ -50,6 +50,10 @@ DEVELOPER
 - Form Template Submission for Approval
 - Form Version History (own templates)
 - Department Pricing Lookup
+- Step 4 Budget with Rate Update (Update developer_hourly_rate and recalculate budget fields)
+- Project Summary API (Returns all steps data including updated budget)
+- Case Code Generation (Project title + random number with duplicate check)
+- Volume Metrics Calculation (Weighted approach with 10% buffer based on form estimation time)
 
 PHYSICIAN
 ---------
@@ -71,6 +75,8 @@ PHYSICIAN
 - Project Cases (Approved only)
 - Case Details (Approved only)
 - Project Access Request
+- Workspace Link (Direct Kasm URL with security checks)
+- Workspace Token Generation (Session token with IP + user-agent binding)
 - File Upload (Documents/Photos with document type categorization)
 - Upload Management (View/Delete own uploads)
 
@@ -78,9 +84,9 @@ SHARED (All Roles)
 ------------------
 - Generic Auth Endpoints (Refresh Token/Logout)
 - File Upload Service (Multi-part upload with doc type)
+- Kasm Proxy Endpoint (Token-based public endpoint with redirect to Kasm workspace)
 
 PENDING/NOT IMPLEMENTED
 ------------------------
 - Real Payment Integration (Stripe in sandbox mode only - cannot process real payments)
 - SMS API Integration (SMS service not provided as of now)
-- Project Pricing Above Base (Distribution Logic Need To Know)

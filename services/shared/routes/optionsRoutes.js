@@ -26,5 +26,6 @@ router.get('/options/ai-experiences', OptionsController.getAIExperiences);
 
 // Document types (public endpoint)
 router.get('/options/doc-types', OptionsController.getDocTypes);
+router.get('/options/doc-types/:id', OptionsController.getDocTypeDetail);
 
 export default router;

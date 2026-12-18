@@ -135,9 +135,12 @@ class PhysicianController {
         );
 
         const [step5ComplianceDocs] = await connection.execute(
-          `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+          `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+           at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+           at.version as agreement_version, at.effective_date as agreement_effective_date
           FROM physician_compliance_documents pcd
           LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
+          LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
           LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
           WHERE pcd.physician_id = ? AND pcd.status = 1`,
           [physicianId]
@@ -837,9 +840,12 @@ class PhysicianController {
       );
 
       const [step5ComplianceDocs] = await connection.execute(
-        `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+        `SELECT pcd.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+         at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+         at.version as agreement_version, at.effective_date as agreement_effective_date
         FROM physician_compliance_documents pcd
         LEFT JOIN doc_types dt ON pcd.doc_type_id = dt.id
+        LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
         LEFT JOIN user_uploads u ON pcd.signature_upload_id = u.id AND u.status = 1
         WHERE pcd.physician_id = ? AND pcd.status = 1`,
         [physicianId]
@@ -1147,10 +1153,9 @@ class PhysicianController {
                 vp.start_date, vp.deadline, vp.priority,
                 vp.physician_count, vp.reserved_hours,
                 vp.physician_compensation,
-                vp.platform_fee_amount, vp.total_estimated_cost,
-                vp.kasm_workspace_url, vp.kasm_workspace_reference,
-                vp.kasm_host_id, vp.kasm_link_valid_until, vp.kasm_link_updated_at,
-                vp.anonymized_case_id_prefix,
+                vp.total_estimated_cost,
+                vp.kasm_workspace_url,
+                vp.kasm_host_id, vp.kasm_link_updated_at,
                 md.physician_base_hourly_rate, md.base_hourly_rate as developer_department_rate,
                 dm.user_name as developer_name, dm.user_email as developer_email,
                 md.name as medical_department_name
@@ -1187,20 +1192,17 @@ class PhysicianController {
       const physicianRate = project[0].physician_base_hourly_rate || null;
 
       // Remove sensitive fields from response
-      const { 
-        physician_base_hourly_rate, 
+      const {
+        physician_base_hourly_rate,
         developer_department_rate,
         kasm_workspace_url,
-        kasm_workspace_reference,
-        kasm_link_valid_until,
         kasm_link_updated_at,
         kasm_host_id,
-        anonymized_case_id_prefix,
         workspace_available_from,
         workspace_available_until,
         physician_access_expiry,
         workspace_usage_guidelines,
-        ...projectData 
+        ...projectData
       } = project[0];
 
       // Build response based on approval status
@@ -1220,11 +1222,167 @@ class PhysicianController {
             physician_access_expiry,
             workspace_usage_guidelines,
             kasm_workspace_url,
-            kasm_workspace_reference,
-            kasm_link_valid_until,
             kasm_link_updated_at,
             kasm_host_id,
-            anonymized_case_id_prefix,
+            physician_hourly_rate: physicianRate,
+            physician_compensation: project[0].physician_compensation,
+            total_cases: cases[0].total_cases,
+            specializations,
+            volume_settings: volumeSettings[0] || null,
+            access_status: physicianAccess[0].status,
+            requested_at: physicianAccess[0].requested_at,
+            approved_at: physicianAccess[0].reviewed_at
+          }
+        });
+      } else {
+        // Non-approved physicians get basic data only (no Kasm, no cases, no sensitive info)
+        res.status(200).json({
+          success: true,
+          data: {
+            ...projectData,
+            physician_hourly_rate: physicianRate,
+            physician_compensation: project[0].physician_compensation,
+            specializations,
+            volume_settings: volumeSettings[0] || null,
+            access_status: physicianAccess[0]?.status || null,
+            requested_at: physicianAccess[0]?.requested_at || null,
+            approved_at: physicianAccess[0]?.reviewed_at || null
+          }
+        });
+      }
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // ============================================
+  // GET PROJECT DETAILS BY URL SLUG (Sanitized based on assignment status)
+  // ============================================
+  static async getProjectBySlug(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const { url_slug } = req.params;
+
+      // Verify physician's medical department matches project's medical department
+      const [deptCheck] = await pool.execute(
+        `SELECT vp.id, vp.status as project_status
+         FROM validation_projects vp
+         JOIN physician_departments pd ON pd.physician_id = ? AND pd.status = 1
+         WHERE vp.url_slug = ? AND vp.medical_department_id = pd.medical_department_id
+         LIMIT 1`,
+        [physicianId, url_slug]
+      );
+
+      if (!deptCheck.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found or not in your medical department'
+        });
+      }
+
+      const projectId = deptCheck[0].id;
+
+      // Check if project is published
+      if (deptCheck[0].project_status !== 'published') {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      // Check if physician is approved for this project
+      const [physicianAccess] = await pool.execute(
+        `SELECT pp.*, p.first_name, p.last_name
+         FROM project_physicians pp
+         JOIN physicians p ON pp.physician_id = p.id
+         WHERE pp.project_id = ? AND pp.physician_id = ? AND pp.record_status = 1`,
+        [projectId, physicianId]
+      );
+
+      const isApproved = physicianAccess.length > 0 && physicianAccess[0].status === 'approved';
+
+      // Get project details (sanitized - no sensitive data like Kasm URL for non-approved)
+      const [project] = await pool.execute(
+        `SELECT vp.id, vp.project_code, vp.project_title, vp.description, vp.thumbnail,
+                vp.validation_objective, vp.internal_reference,
+                vp.workspace_available_from, vp.workspace_available_until,
+                vp.physician_access_expiry, vp.workspace_usage_guidelines,
+                vp.physician_login_instructions, vp.technical_support_email,
+                vp.use_kasm, vp.status as project_status,
+                vp.start_date, vp.deadline, vp.priority,
+                vp.physician_count, vp.reserved_hours,
+                vp.physician_compensation,
+                vp.total_estimated_cost,
+                vp.kasm_workspace_url,
+                vp.kasm_host_id, vp.kasm_link_updated_at,
+                md.physician_base_hourly_rate, md.base_hourly_rate as developer_department_rate,
+                dm.user_name as developer_name, dm.user_email as developer_email,
+                md.name as medical_department_name
+         FROM validation_projects vp
+         JOIN developer_mst dm ON vp.developer_id = dm.id
+         LEFT JOIN medical_departments md ON vp.medical_department_id = md.id
+         WHERE vp.id = ?`,
+        [projectId]
+      );
+
+      if (!project.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      // Get specializations
+      const [specializations] = await pool.execute(
+        `SELECT ps.*, mc.name as category_name
+         FROM project_specializations ps
+         LEFT JOIN medical_categories mc ON ps.medical_category_id = mc.id
+         WHERE ps.project_id = ?`,
+        [projectId]
+      );
+
+      // Get volume settings
+      const [volumeSettings] = await pool.execute(
+        'SELECT * FROM project_volume_settings WHERE project_id = ?',
+        [projectId]
+      );
+
+      // Calculate physician hourly rate
+      const physicianRate = project[0].physician_base_hourly_rate || null;
+
+      // Remove sensitive fields from response
+      const {
+        physician_base_hourly_rate,
+        developer_department_rate,
+        kasm_workspace_url,
+        kasm_link_updated_at,
+        kasm_host_id,
+        workspace_available_from,
+        workspace_available_until,
+        physician_access_expiry,
+        workspace_usage_guidelines,
+        ...projectData
+      } = project[0];
+
+      // Build response based on approval status
+      if (isApproved) {
+        // Approved physicians get full data including cases and Kasm info
+        const [cases] = await pool.execute(
+          `SELECT COUNT(*) as total_cases FROM project_cases WHERE project_id = ?`,
+          [projectId]
+        );
+
+        res.status(200).json({
+          success: true,
+          data: {
+            ...projectData,
+            workspace_available_from,
+            workspace_available_until,
+            physician_access_expiry,
+            workspace_usage_guidelines,
+            kasm_workspace_url,
+            kasm_link_updated_at,
+            kasm_host_id,
             physician_hourly_rate: physicianRate,
             physician_compensation: project[0].physician_compensation,
             total_cases: cases[0].total_cases,
@@ -1288,8 +1446,7 @@ class PhysicianController {
       // Get project cases with Kasm workspace info
       const [cases] = await pool.execute(
         `SELECT pc.id, pc.case_code, pc.case_number, pc.status,
-                vp.kasm_workspace_url, vp.kasm_workspace_reference,
-                vp.kasm_link_valid_until, vp.kasm_link_updated_at
+                vp.kasm_workspace_url, vp.kasm_link_updated_at
          FROM project_cases pc
          JOIN validation_projects vp ON pc.project_id = vp.id
          WHERE pc.project_id = ?
@@ -1394,10 +1551,8 @@ class PhysicianController {
           case_code: caseItem.case_code,
           case_number: caseItem.case_number,
           status: caseItem.status,
-          kasm_link_valid_until: caseItem.kasm_link_valid_until,
           kasm_link_updated_at: caseItem.kasm_link_updated_at,
           kasm_workspace_url: caseItem.kasm_workspace_url,
-          kasm_workspace_reference: caseItem.kasm_workspace_reference,
           forms: caseForms
         };
       });
@@ -1446,8 +1601,7 @@ class PhysicianController {
 
       // Get case details with Kasm workspace info
       const [caseData] = await pool.execute(
-        `SELECT pc.*, vp.kasm_workspace_url, vp.kasm_workspace_reference,
-                vp.kasm_link_valid_until, vp.kasm_link_updated_at
+        `SELECT pc.*, vp.kasm_workspace_url, vp.kasm_link_updated_at
          FROM project_cases pc
          JOIN validation_projects vp ON pc.project_id = vp.id
          WHERE pc.id = ? AND pc.project_id = ?`,
@@ -1648,6 +1802,137 @@ class PhysicianController {
           url: result[0].kasm_workspace_url,
           guidelines: result[0].workspace_usage_guidelines,
           instructions: result[0].physician_login_instructions
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // ============================================
+  // GENERATE WORKSPACE TOKEN (Proxy Token System)
+  // ============================================
+  static async generateWorkspaceToken(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const { project_id } = req.params;
+      const ip = req.ip;
+      const userAgent = req.get('user-agent');
+
+      // Verify physician is approved and not locked
+      const [physician] = await pool.execute(
+        `SELECT id, is_approved, status, locked_until
+         FROM physicians
+         WHERE id = ?`,
+        [physicianId]
+      );
+
+      if (!physician.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Physician not found'
+        });
+      }
+
+      if (!physician[0].is_approved || physician[0].status !== 1) {
+        return res.status(403).json({
+          success: false,
+          message: 'Physician account not approved'
+        });
+      }
+
+      if (physician[0].locked_until && new Date(physician[0].locked_until) > new Date()) {
+        return res.status(403).json({
+          success: false,
+          message: 'Physician account is locked'
+        });
+      }
+
+      // Verify physician is approved for this project
+      const [access] = await pool.execute(
+        `SELECT * FROM project_physicians
+         WHERE project_id = ? AND physician_id = ? 
+         AND status = 'approved' AND record_status = 1`,
+        [project_id, physicianId]
+      );
+
+      if (!access.length) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not approved for this project'
+        });
+      }
+
+      // Get project details to check workspace availability
+      const [project] = await pool.execute(
+        `SELECT vp.kasm_workspace_url, vp.workspace_available_from, vp.workspace_available_until, 
+                vp.physician_access_expiry, vp.status as project_status
+         FROM validation_projects vp
+         WHERE vp.id = ?`,
+        [project_id]
+      );
+
+      if (!project.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found'
+        });
+      }
+
+      if (project[0].project_status !== 'published') {
+        return res.status(403).json({
+          success: false,
+          message: 'Project is not published'
+        });
+      }
+
+      if (!project[0].kasm_workspace_url) {
+        return res.status(403).json({
+          success: false,
+          message: 'Project does not have a workspace URL'
+        });
+      }
+
+      // Check date/time windows
+      const now = new Date();
+      const nowDate = new Date(now.toISOString().split('T')[0]); // Get date part only
+      const workspaceFrom = new Date(project[0].workspace_available_from);
+      const workspaceUntil = new Date(project[0].workspace_available_until);
+      const accessExpiry = new Date(project[0].physician_access_expiry);
+
+      if (nowDate < workspaceFrom || nowDate > workspaceUntil) {
+        return res.status(403).json({
+          success: false,
+          message: 'Workspace is not available at this time'
+        });
+      }
+
+      if (nowDate > accessExpiry) {
+        return res.status(403).json({
+          success: false,
+          message: 'Your access to this project has expired'
+        });
+      }
+
+      // Generate session token with expiry at physician_access_expiry
+      const expiresAt = accessExpiry;
+
+      const KasmProxyService = (await import('../services/KasmProxyService.js')).default;
+      const tokenData = await KasmProxyService.generateSessionToken(
+        physicianId,
+        project_id,
+        ip,
+        userAgent,
+        expiresAt
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Workspace token generated successfully',
+        data: {
+          token: tokenData.token,
+          proxy_url: tokenData.proxyUrl,
+          expires_at: tokenData.expiresAt
         }
       });
     } catch (error) {

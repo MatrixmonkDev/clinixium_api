@@ -182,7 +182,7 @@ class AdminAuthController {
 
   static async verifyTwoFactor(req, res, next) {
     try {
-      const { two_factor_code } = req.body;
+      const { two_factor_code, use_recovery_code } = req.body;
       const adminId = req.user.id;
       const { ip, browser } = getRequestInfo(req);
       const deviceInfo = await getDeviceInfo(req);
@@ -195,17 +195,45 @@ class AdminAuthController {
         });
       }
 
-      if (!admin.two_factor_secret) {
-        return res.status(400).json({
-          success: false,
-          message: 'Two-factor authentication is not enabled for this account',
-        });
-      }
+      let isValid = false;
+      let remainingCodes = null;
 
-      const isValid = TwoFactorService.verifyToken(
-        admin.two_factor_secret.toString('utf8'),
-        two_factor_code
-      );
+      // If using recovery code
+      if (use_recovery_code === true) {
+        if (!admin.two_factor_recovery_codes) {
+          return res.status(400).json({
+            success: false,
+            message: 'No recovery codes available. Please regenerate your recovery codes.',
+          });
+        }
+
+        const result = TwoFactorService.verifyRecoveryCode(
+          admin.two_factor_recovery_codes,
+          two_factor_code
+        );
+
+        if (result.valid) {
+          isValid = true;
+          remainingCodes = result.remainingCodes;
+          // Update database with remaining codes
+          await Admin.update(adminId, {
+            two_factor_recovery_codes: JSON.stringify(remainingCodes)
+          });
+        }
+      } else {
+        // Use normal TOTP verification
+        if (!admin.two_factor_secret) {
+          return res.status(400).json({
+            success: false,
+            message: 'Two-factor authentication is not enabled for this account',
+          });
+        }
+
+        isValid = TwoFactorService.verifyToken(
+          admin.two_factor_secret.toString('utf8'),
+          two_factor_code
+        );
+      }
 
       if (!isValid) {
         await LoginActivityService.logLoginAttempt('A', adminId, ip, browser, 'failed', 'Invalid 2FA code');
@@ -251,10 +279,10 @@ class AdminAuthController {
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const thumbnail = admin.thumbnail ? `${baseUrl}${admin.thumbnail}` : null;
 
-      res.status(200).json({
+      const response = {
         success: true,
         two_factor_enabled: 1,
-        message: 'Two-factor verification successful',
+        message: use_recovery_code ? 'Recovery code verified successfully' : 'Two-factor verification successful',
         data: {
           accessToken,
           admin: {
@@ -269,7 +297,14 @@ class AdminAuthController {
             permissions,
           },
         },
-      });
+      };
+
+      // Add remaining recovery codes count if recovery code was used
+      if (use_recovery_code && remainingCodes !== null) {
+        response.data.remaining_recovery_codes = remainingCodes.length;
+      }
+
+      res.status(200).json(response);
     } catch (error) {
       next(error);
     }
@@ -356,6 +391,106 @@ class AdminAuthController {
         success: true,
         message: 'Two-factor authentication disabled',
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Get Recovery Codes Status
+  static async getRecoveryCodesStatus(req, res, next) {
+    try {
+      const adminId = req.user.id;
+      const admin = await Admin.findById(adminId);
+
+      if (!admin) {
+        return res.status(404).json({
+          success: false,
+          message: 'Admin not found',
+        });
+      }
+
+      const remainingCount = TwoFactorService.getRemainingCodesCount(admin.two_factor_recovery_codes);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          two_factor_enabled: !!admin.two_factor_enabled,
+          remaining_recovery_codes: remainingCount,
+          total_recovery_codes: 10,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Regenerate Recovery Codes
+  static async regenerateRecoveryCodes(req, res, next) {
+    try {
+      const adminId = req.user.id;
+      const admin = await Admin.findById(adminId);
+
+      if (!admin) {
+        return res.status(404).json({
+          success: false,
+          message: 'Admin not found',
+        });
+      }
+
+      if (!admin.two_factor_enabled) {
+        return res.status(400).json({
+          success: false,
+          message: 'Two-factor authentication is not enabled',
+        });
+      }
+
+      const recoveryCodes = TwoFactorService.generateRecoveryCodes();
+
+      await Admin.update(adminId, {
+        two_factor_recovery_codes: JSON.stringify(recoveryCodes)
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Recovery codes regenerated successfully. Please save these codes in a secure location.',
+        data: {
+          recoveryCodes,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Download Recovery Codes as PDF
+  static async downloadRecoveryCodesPDF(req, res, next) {
+    try {
+      const adminId = req.user.id;
+      const admin = await Admin.findById(adminId);
+
+      if (!admin) {
+        return res.status(404).json({
+          success: false,
+          message: 'Admin not found',
+        });
+      }
+
+      if (!admin.two_factor_recovery_codes) {
+        return res.status(400).json({
+          success: false,
+          message: 'No recovery codes available',
+        });
+      }
+
+      const pdfBuffer = await TwoFactorService.generateRecoveryCodesPDF(
+        admin.two_factor_recovery_codes,
+        admin.user_name,
+        admin.user_email
+      );
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="recovery-codes-${admin.user_id}.pdf"`);
+      res.send(pdfBuffer);
     } catch (error) {
       next(error);
     }

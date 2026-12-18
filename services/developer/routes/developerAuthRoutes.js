@@ -37,5 +37,8 @@ router.post('/2fa/setup', authMiddleware(['developer']), validate(twoFactorSetup
 router.post('/2fa/confirm', authMiddleware(['developer']), validate(twoFactorSetupSchema), DeveloperAuthController.confirmTwoFactor);
 router.post('/2fa/verify', authMiddleware(['developer']), validate(twoFactorVerifySchema), DeveloperAuthController.verifyTwoFactor);
 router.post('/2fa/disable', authMiddleware(['developer']), DeveloperAuthController.disableTwoFactor);
+router.get('/2fa/recovery-codes/status', authMiddleware(['developer']), DeveloperAuthController.getRecoveryCodesStatus);
+router.post('/2fa/recovery-codes/regenerate', authMiddleware(['developer']), DeveloperAuthController.regenerateRecoveryCodes);
+router.get('/2fa/recovery-codes/download', authMiddleware(['developer']), DeveloperAuthController.downloadRecoveryCodesPDF);
 
 export default router;

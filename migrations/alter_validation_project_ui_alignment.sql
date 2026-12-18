@@ -16,8 +16,7 @@ ALTER TABLE `project_eligibility_rules`
 ALTER TABLE `project_volume_settings`
   ADD COLUMN IF NOT EXISTS `hours_per_physician` decimal(10,2) DEFAULT 0 AFTER `forms_per_case`,
   ADD COLUMN IF NOT EXISTS `forms_per_hour` decimal(10,2) DEFAULT 0 AFTER `hours_per_physician`,
-  ADD COLUMN IF NOT EXISTS `max_forms_per_physician` int DEFAULT 0 AFTER `forms_per_hour`,
-  ADD COLUMN IF NOT EXISTS `independent_review_count` int DEFAULT 1 AFTER `max_forms_per_physician`;
+  ADD COLUMN IF NOT EXISTS `max_forms_per_physician` int DEFAULT 0 AFTER `forms_per_hour`;
 
 ALTER TABLE `project_volume_settings`
   DROP COLUMN IF EXISTS `cases_per_physician`,

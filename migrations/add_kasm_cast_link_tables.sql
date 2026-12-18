@@ -41,9 +41,8 @@ CREATE TABLE IF NOT EXISTS `kasm_hosts` (
 -- Add Kasm-related columns
 -- ============================================
 ALTER TABLE `validation_projects`
-  ADD COLUMN IF NOT EXISTS `kasm_host_id` INT NULL AFTER `kasm_workspace_reference`,
-  ADD COLUMN IF NOT EXISTS `kasm_link_valid_until` DATE NULL AFTER `kasm_host_id`,
-  ADD COLUMN IF NOT EXISTS `kasm_link_updated_at` DATETIME NULL AFTER `kasm_link_valid_until`,
+  ADD COLUMN IF NOT EXISTS `kasm_host_id` INT NULL AFTER `kasm_workspace_url`,
+  ADD COLUMN IF NOT EXISTS `kasm_link_updated_at` DATETIME NULL AFTER `kasm_host_id`,
   ADD COLUMN IF NOT EXISTS `kasm_rotation_requested_at` DATETIME NULL AFTER `kasm_link_updated_at`,
   ADD KEY IF NOT EXISTS `idx_kasm_host` (`kasm_host_id`),
   ADD CONSTRAINT IF NOT EXISTS `fk_project_kasm_host` FOREIGN KEY (`kasm_host_id`)

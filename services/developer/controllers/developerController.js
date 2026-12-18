@@ -47,18 +47,27 @@ class DeveloperController {
 
         // Step 4: Billing Details
         const [step4Billing] = await connection.execute(
-          `SELECT db.*, cc.name as country_name
+          `SELECT db.*, 
+           cc.name as country_name,
+           db.billing_country_code_id,
+           ccc.code as phone_country_code,
+           ccc.name as phone_country_name,
+           ccc.dial_code as phone_dial_code
           FROM developer_billing db
           LEFT JOIN country_codes cc ON db.billing_country_id = cc.id
+          LEFT JOIN country_codes ccc ON db.billing_country_code_id = ccc.id
           WHERE db.developer_id = ? AND db.status = 1`,
           [developerId]
         );
 
         // Step 5: Agreements
         const [step5Agreements] = await connection.execute(
-          `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+          `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+           at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+           at.version as agreement_version, at.effective_date as agreement_effective_date
           FROM developer_agreements da
           LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
+          LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
           LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
           WHERE da.developer_id = ? AND da.status = 1`,
           [developerId]
@@ -130,6 +139,7 @@ class DeveloperController {
         // Step 4: Billing Details
         billing_email,
         billing_phone,
+        billing_country_code_id,
         billing_address,
         billing_city,
         billing_state,
@@ -304,6 +314,7 @@ class DeveloperController {
       const billingData = {};
       if (billing_email !== undefined) billingData.billing_email = billing_email;
       if (billing_phone !== undefined) billingData.billing_phone = billing_phone;
+      if (billing_country_code_id !== undefined) billingData.billing_country_code_id = billing_country_code_id;
       if (billing_address !== undefined) billingData.billing_address = billing_address;
       if (billing_city !== undefined) billingData.billing_city = billing_city;
       if (billing_state !== undefined) billingData.billing_state = billing_state;
@@ -418,18 +429,27 @@ class DeveloperController {
 
       // Step 4: Billing Details
       const [step4Billing] = await connection.execute(
-        `SELECT db.*, cc.name as country_name
+        `SELECT db.*, 
+         cc.name as country_name,
+         db.billing_country_code_id,
+         ccc.code as phone_country_code,
+         ccc.name as phone_country_name,
+         ccc.dial_code as phone_dial_code
         FROM developer_billing db
         LEFT JOIN country_codes cc ON db.billing_country_id = cc.id
+        LEFT JOIN country_codes ccc ON db.billing_country_code_id = ccc.id
         WHERE db.developer_id = ? AND db.status = 1`,
         [developerId]
       );
 
       // Step 5: Agreements
       const [step5Agreements] = await connection.execute(
-        `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+        `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+         at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+         at.version as agreement_version, at.effective_date as agreement_effective_date
         FROM developer_agreements da
         LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
+        LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
         LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1 AND u.is_verified = 1
         WHERE da.developer_id = ? AND da.status = 1`,
         [developerId]

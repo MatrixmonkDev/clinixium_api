@@ -34,6 +34,9 @@ router.post('/2fa/confirm', authMiddleware(['physician']), validate(twoFactorSet
 
 // Disable 2FA
 router.post('/2fa/disable', authMiddleware(['physician']), PhysicianAuthController.disableTwoFactor);
+router.get('/2fa/recovery-codes/status', authMiddleware(['physician']), PhysicianAuthController.getRecoveryCodesStatus);
+router.post('/2fa/recovery-codes/regenerate', authMiddleware(['physician']), PhysicianAuthController.regenerateRecoveryCodes);
+router.get('/2fa/recovery-codes/download', authMiddleware(['physician']), PhysicianAuthController.downloadRecoveryCodesPDF);
 
 // ============ ONBOARDING ============
 

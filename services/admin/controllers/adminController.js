@@ -644,9 +644,12 @@ class AdminController {
 
           // Step 5: Agreements
           const [step5Agreements] = await connection.execute(
-            `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url
+            `SELECT da.*, dt.name as document_name, dt.description as document_description, u.url as signature_url,
+             at.id as agreement_template_id, at.title as agreement_title, at.content as agreement_content,
+             at.version as agreement_version, at.effective_date as agreement_effective_date
             FROM developer_agreements da
             LEFT JOIN doc_types dt ON da.doc_type_id = dt.id
+            LEFT JOIN agreement_templates at ON dt.id = at.doc_type_id AND at.is_current = 1 AND at.status = 1
             LEFT JOIN user_uploads u ON da.signature_upload_id = u.id AND u.status = 1
             WHERE da.developer_id = ? AND da.status = 1`,
             [developerId]
@@ -681,7 +684,7 @@ class AdminController {
         // Include login history if requested
         if (!include || include === 'login_history' || include === 'all') {
           const limit = parseInt(req.query.limit) || 20;
-          const loginHistory = await LoginActivityService.getUserLoginHistory('D', developer.user_id, limit);
+          const loginHistory = await LoginActivityService.getUserLoginHistory('D', developerId, limit);
           response.data.login_history = loginHistory;
         }
 

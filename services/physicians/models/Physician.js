@@ -2,6 +2,39 @@ import pool from '../../../config/database.js';
 import { getCurrentTimestampString } from '../../../utils/timestamp.js';
 
 class Physician {
+  /**
+   * Generate a unique anonymous name for a physician
+   * Format: CLINIXIUMP{random_number} (e.g., CLINIXIUMP8472)
+   */
+  static async generateAnonymousName() {
+    let anonymousName;
+    let isUnique = false;
+    let attempts = 0;
+
+    while (!isUnique && attempts < 10) {
+      const randomNum = Math.floor(Math.random() * 900000) + 100000; // 6-digit random number
+      anonymousName = `CLINIXIUMP${randomNum}`;
+
+      const [existing] = await pool.execute(
+        'SELECT id FROM physicians WHERE anonymous_name = ?',
+        [anonymousName]
+      );
+
+      if (!existing.length) {
+        isUnique = true;
+      }
+      attempts++;
+    }
+
+    // Fallback if random generation fails (use timestamp)
+    if (!isUnique) {
+      const timestamp = Date.now().toString().slice(-6);
+      anonymousName = `CLINIXIUMP${timestamp}`;
+    }
+
+    return anonymousName;
+  }
+
   static async create(data) {
     const {
       uuid,
@@ -16,13 +49,16 @@ class Physician {
       language,
     } = data;
 
+    // Generate anonymous name
+    const anonymousName = await Physician.generateAnonymousName();
+
     const now = getCurrentTimestampString();
     const query = `
       INSERT INTO physicians (
         uuid, email, password_hash, first_name, last_name,
         phone_number, country_code_id, professional_title,
-        timezone_id, language, created_on
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        timezone_id, language, anonymous_name, created_on
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const [result] = await pool.execute(query, [
@@ -36,6 +72,7 @@ class Physician {
       professional_title ?? null,
       timezone_id ?? null,
       language ?? null,
+      anonymousName,
       now,
     ]);
 

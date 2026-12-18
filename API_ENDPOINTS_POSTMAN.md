@@ -2,13 +2,14 @@
 
 ## Summary
 
-### NEW Endpoints (18 total)
+### NEW Endpoints (20 total)
 - **Developer:** 1 new endpoint (rotation only)
-- **Physician:** 5 new endpoints (project list, project details, project cases/forms, access request, workspace link)
+- **Physician:** 7 new endpoints (project list, project details, project cases/forms, access request, workspace link, workspace token generation)
 - **Admin:** 12 new endpoints (added all access logs endpoint)
+- **Shared:** 1 new endpoint (Kasm proxy - public, token-based)
 
-### UPDATED Endpoints (2 total)
-- **Developer:** 1 updated endpoint (step3-tools - now includes Kasm cast-link validation)
+### UPDATED Endpoints (3 total)
+- **Developer:** 2 updated endpoints (step3-tools - now includes Kasm cast-link validation, step4-budget - now updates developer_hourly_rate and recalculates budget)
 - **Admin:** 1 updated endpoint (project approve - now checks Kasm host approval)
 
 ---
@@ -69,7 +70,7 @@ Authorization: Bearer <your_jwt_token>
 
 ## UPDATED Existing Endpoints
 
-### Developer Endpoints (1 UPDATED)
+### Developer Endpoints (2 UPDATED)
 
 ### 2. Save Step 3 Tools (Workspace Setup) - UPDATED
 **Endpoint:** `POST /api/developer/projects/step3-tools`
@@ -80,10 +81,6 @@ Authorization: Bearer <your_jwt_token>
 {
   "project_id": 1,
   "kasm_workspace_url": "https://kasm.example.com/#/cast/AbCdEf123456",
-  "kasm_workspace_reference": "cast-config-001",
-  "kasm_link_valid_until": "2026-12-31",
-  "checklist_confirmed": true,
-  "anonymized_case_id_prefix": "CASE",
   "workspace_available_from": "2026-12-01",
   "workspace_available_until": "2026-12-30",
   "physician_access_expiry": "2027-01-05",
@@ -98,7 +95,7 @@ Authorization: Bearer <your_jwt_token>
 **New Validations Added:**
 - Cast URL format validation (must be `https://<host>/#/cast/<key>`)
 - Date range validation (from < until < expiry)
-- Checklist confirmation required for Kasm projects
+- Auto-confirmation of checklist when Kasm URL is valid
 - Only allows editing while project is in draft status
 
 **New Response Fields (in addition to existing fields):**
@@ -112,7 +109,6 @@ Authorization: Bearer <your_jwt_token>
     "form_workload": {...},
     "kasm_host_id": 1,
     "host_status": "pending",
-    "kasm_link_valid_until": "2026-12-31",
     "step": 3,
     "is_draft": true
   }
@@ -140,6 +136,169 @@ Authorization: Bearer <your_jwt_token>
 {
   "success": false,
   "message": "Workspace settings can only be edited while project is in draft status"
+}
+```
+
+### 3. Save Step 4 Budget (Pricing) - UPDATED
+**Endpoint:** `POST /api/developer/projects/step4-budget`
+**Auth:** Developer JWT
+
+**Request Body:**
+```json
+{
+  "project_id": 1,
+  "developer_hourly_rate": 75,
+  "is_draft": true
+}
+```
+
+**Request Body Fields:**
+- `project_id` (required): Project ID
+- `developer_hourly_rate` (optional): Update the developer hourly rate (triggers budget recalculation)
+- `is_draft` (optional): Set to `true` to save as draft without publishing
+
+**Validations:**
+- `developer_hourly_rate` cannot be lower than department base rate
+
+**Fields Updated When Rate Changes:**
+- `developer_hourly_rate` - Set to new value
+- `reserved_hours` - Recalculated as `hours_per_physician × physician_count`
+- `physician_compensation` - Recalculated as `physician_base_hourly_rate × reserved_hours`
+- `total_estimated_cost` - Recalculated as `developer_hourly_rate × reserved_hours`
+
+**Response (Success - Rate Updated):**
+```json
+{
+  "success": true,
+  "message": "Pricing updated. Use publish endpoint for step 4 review.",
+  "data": {
+    "project_id": 1,
+    "base_hourly_rate": 50,
+    "developer_hourly_rate": 75,
+    "reserved_hours": 5.88,
+    "physician_compensation": 58.80,
+    "total_estimated_cost": 441.00,
+    "step": 1,
+    "is_draft": true
+  }
+}
+```
+
+**Response (Rate Below Base):**
+```json
+{
+  "success": false,
+  "message": "Physician hourly rate cannot be lower than department base rate (50)"
+}
+```
+
+### 4. Get Project Summary (All Steps Data)
+**Endpoint:** `GET /api/developer/projects/:project_id/summary`
+**Auth:** Developer JWT
+
+**Response (Success):**
+```json
+{
+  "success": true,
+  "data": {
+    "project": {
+      "id": 1,
+      "project_title": "Cardiac Validation Study",
+      "project_code": "CARDIACVAL-83742",
+      "developer_hourly_rate": 75,
+      "base_hourly_rate": 50,
+      "reserved_hours": 5.88,
+      "physician_compensation": 58.80,
+      "total_estimated_cost": 441.00,
+      "status": "draft",
+      ... (all project fields)
+    },
+    "specializations": [...],
+    "eligibility": {...},
+    "volume_settings": {
+      "total_cases": 8,
+      "forms_per_case": 2,
+      "hours_per_physician": 2.94,
+      "forms_per_hour": 3,
+      "max_forms_per_physician": 9
+    },
+    "terms_acceptance": {...},
+    "checklist": [...],
+    "cases": [...],
+    "physicians": [...]
+  }
+}
+```
+
+**Note:** This API returns all data from Steps 1-4, including updated budget fields after rate changes.
+
+### 5. Publish Project (Step 5)
+**Endpoint:** `POST /api/developer/projects/publish`
+**Auth:** Developer JWT
+
+**Request Body:**
+```json
+{
+  "project_id": 1,
+  "payment_method": "credit_card",
+  "payment_terms_accepted": true,
+  "escrow_terms_accepted": true,
+  "funding_confirmed": true,
+  "is_draft": false
+}
+```
+
+**Request Body Fields:**
+- `project_id` (required): Project ID
+- `payment_method` (required if not draft): `credit_card`, `wire_transfer`, or `ach`
+- `payment_terms_accepted` (required if not draft): Must be `true` to publish
+- `escrow_terms_accepted` (required if not draft): Must be `true` to publish
+- `funding_confirmed` (required if not draft): Must be `true` to publish
+- `demo_funded` (optional): Alternative to `funding_confirmed` for demo mode
+- `is_draft` (optional): Set to `true` to save as draft without publishing
+
+**Validations:**
+- All required fields from Steps 1-4 must be completed before publishing
+- Payment terms and escrow terms must be accepted to publish
+- Funding must be confirmed to publish
+
+**Response (Success):**
+```json
+{
+  "success": true,
+  "message": "Project submitted for review",
+  "data": {
+    "project_id": 1,
+    "status": "pending_review",
+    "payment_method": "credit_card",
+    "funding_confirmed": true,
+    "step": 4,
+    "is_draft": false
+  }
+}
+```
+
+**Response (Missing Required Fields):**
+```json
+{
+  "success": false,
+  "message": "Complete required fields before publish: project title, validation objective, physician instructions, schedule, physician count, total cases, Kasm workspace URL, physician hourly rate in department settings"
+}
+```
+
+**Response (Terms Not Accepted):**
+```json
+{
+  "success": false,
+  "message": "Payment terms and escrow terms must be accepted before publishing"
+}
+```
+
+**Response (Funding Not Confirmed):**
+```json
+{
+  "success": false,
+  "message": "Funding confirmation is required before publishing"
 }
 ```
 
@@ -482,6 +641,89 @@ Authorization: Bearer <your_jwt_token>
 - Physician account locked
 - Outside workspace available dates
 - Past physician access expiry
+
+---
+
+### 6. Generate Workspace Token (Proxy Token System) - NEW
+**Endpoint:** `POST /api/physicians/projects/:project_id/workspace-token`
+**Auth:** Physician JWT
+
+**Request Body:** (Empty)
+
+**Response (Success):**
+```json
+{
+  "success": true,
+  "message": "Workspace token generated successfully",
+  "data": {
+    "token": "abc123xyz789def456",
+    "proxy_url": "https://api.clinixium.ai/api/proxy/kasm?token=abc123xyz789def456",
+    "expires_at": "2026-12-25T23:59:59.000Z"
+  }
+}
+```
+
+**Response (Access Denied):**
+```json
+{
+  "success": false,
+  "message": "You are not approved for this project"
+}
+```
+
+**Usage:**
+1. Frontend calls this endpoint to get a session token
+2. Token is bound to physician's IP address and user-agent
+3. Token expires at `physician_access_expiry` (project duration)
+4. Frontend sets iframe src to `proxy_url`
+5. Proxy validates token and redirects to Kasm workspace
+
+**Security Features:**
+- ✅ IP binding prevents sharing to different networks
+- ✅ User-agent binding prevents sharing to different browsers
+- ✅ Token is revocable if physician is removed
+- ✅ Long-lived (matches project duration)
+- ✅ Session-based (can reuse same token for duration)
+
+**Important:**
+- Token can only be used from the same IP and browser that generated it
+- If physician's IP changes, they must request a new token
+- Token becomes invalid if physician is revoked or project status changes
+
+---
+
+### 7. Proxy Endpoint (Public - No Auth Required) - NEW
+**Endpoint:** `GET /api/proxy/kasm?token={token}`
+**Auth:** Token-based (no JWT required)
+
+**Response (Success - Redirect):**
+- HTTP 302 redirect to Kasm workspace URL
+- Browser automatically follows redirect
+- Kasm workspace loads in iframe
+
+**Response (Access Denied):**
+```json
+{
+  "success": false,
+  "message": "Invalid or expired token"
+}
+```
+
+**Security Checks (performed on every request):**
+- Token exists in Redis
+- IP address matches token's stored IP
+- User-agent matches token's stored user-agent
+- Token not expired
+- Physician still approved for project
+- Physician account still active
+- Project still published
+- Date/time windows still valid
+
+**Important:**
+- This endpoint is public (no JWT) - token provides authentication
+- Redirect does not hide final Kasm URL from browser
+- Does not proxy subsequent Kasm traffic
+- Kasm must allow framing (X-Frame-Options/CSP) for iframe to work
 
 ---
 

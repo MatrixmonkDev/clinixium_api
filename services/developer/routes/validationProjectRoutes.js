@@ -22,6 +22,7 @@ router.post('/projects/upload-thumbnail', developerAuth, ProjectThumbnailControl
 
 router.get('/projects/:project_id/summary', developerAuth, ValidationProjectController.getProjectSummary);
 router.get('/projects/:project_id/cases', developerAuth, ValidationProjectController.getProjectCases);
+router.get('/projects/slug/:url_slug', developerAuth, ValidationProjectController.getProjectBySlug);
 router.get('/projects', developerAuth, ValidationProjectController.listProjects);
 router.delete('/projects/:project_id', developerAuth, ValidationProjectController.deleteProject);
 router.get('/departments/:department_id/pricing', developerAuth, ValidationProjectController.getDepartmentPricing);

@@ -21,10 +21,12 @@ router.get('/login-history', authMiddleware(['physician']), PhysicianController.
 // Project access routes
 router.get('/projects', authMiddleware(['physician']), PhysicianController.listProjects);
 router.get('/projects/:project_id/details', authMiddleware(['physician']), PhysicianController.getProjectDetails);
+router.get('/projects/slug/:url_slug', authMiddleware(['physician']), PhysicianController.getProjectBySlug);
 router.get('/projects/:project_id/cases', authMiddleware(['physician']), PhysicianController.getProjectCases);
 router.get('/projects/:project_id/cases/:case_id/details', authMiddleware(['physician']), PhysicianController.getCaseDetails);
 router.post('/projects/:project_id/access-request', authMiddleware(['physician']), PhysicianController.requestProjectAccess);
 router.get('/projects/:project_id/workspace', authMiddleware(['physician']), PhysicianController.getWorkspaceLink);
+router.post('/projects/:project_id/workspace-token', authMiddleware(['physician']), PhysicianController.generateWorkspaceToken);
 
 // Session management routes
 router.get('/sessions', authMiddleware(['physician']), SessionController.getActiveSessions);

@@ -11,6 +11,9 @@ router.get('/validation-projects', adminAuth, AdminValidationProjectController.l
 // Get project details with all related data
 router.get('/validation-projects/:project_id', adminAuth, AdminValidationProjectController.getProjectDetails);
 
+// Get project details by URL slug
+router.get('/validation-projects/slug/:url_slug', adminAuth, AdminValidationProjectController.getProjectBySlug);
+
 // Approve pending project
 router.put('/validation-projects/:project_id/approve', adminAuth, AdminValidationProjectController.approveProject);
 

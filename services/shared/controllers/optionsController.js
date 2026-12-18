@@ -177,12 +177,69 @@ class OptionsController {
 
   static async getDocTypes(req, res, next) {
     try {
-      const query = 'SELECT * FROM doc_types WHERE status = 1 ORDER BY name ASC';
-      const [rows] = await pool.execute(query);
+      const { who_used, category, is_active } = req.query;
+      let query = 'SELECT * FROM doc_types WHERE status = 1';
+      const params = [];
+
+      if (who_used !== undefined) {
+        query += ' AND who_used = ?';
+        params.push(who_used);
+      }
+
+      if (category !== undefined) {
+        query += ' AND category = ?';
+        params.push(category);
+      }
+
+      if (is_active !== undefined) {
+        query += ' AND is_active = ?';
+        params.push(is_active);
+      }
+
+      query += ' ORDER BY name ASC';
+
+      const [rows] = await pool.execute(query, params);
 
       res.status(200).json({
         success: true,
         data: rows,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getDocTypeDetail(req, res, next) {
+    try {
+      const { id } = req.params;
+
+      // Get doc type details
+      const [docType] = await pool.execute(
+        'SELECT * FROM doc_types WHERE id = ? AND status = 1',
+        [id]
+      );
+
+      if (!docType[0]) {
+        return res.status(404).json({
+          success: false,
+          message: 'Document type not found',
+        });
+      }
+
+      // Get current agreement template if exists
+      const [template] = await pool.execute(
+        `SELECT * FROM agreement_templates
+         WHERE doc_type_id = ? AND is_current = 1 AND status = 1
+         ORDER BY created_at DESC LIMIT 1`,
+        [id]
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          ...docType[0],
+          agreement_template: template[0] || null,
+        },
       });
     } catch (error) {
       next(error);
