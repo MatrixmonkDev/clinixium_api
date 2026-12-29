@@ -9,13 +9,21 @@ class FormSubmission {
       department_id,
       category_id,
       submission_status,
+      project_id = null,
+      case_id = null,
+      physician_case_assignment_id = null,
+      assignment_uuid = null,
     } = data;
+
+    // Set submitted_at if status is 'submitted'
+    const submittedAt = submission_status === 'submitted' ? 'NOW()' : 'NULL';
 
     const query = `
       INSERT INTO form_submissions (
         form_template_id, submitted_by_user_type, submitted_by_user_id,
-        department_id, category_id, submission_status, created_at, updated_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)
+        department_id, category_id, submission_status, project_id, case_id,
+        physician_case_assignment_id, assignment_uuid, submitted_at, created_at, updated_at, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${submittedAt}, NOW(), NOW(), 1)
     `;
 
     const [result] = await pool.execute(query, [
@@ -25,6 +33,10 @@ class FormSubmission {
       department_id || null,
       category_id || null,
       submission_status || 'draft',
+      project_id,
+      case_id,
+      physician_case_assignment_id,
+      assignment_uuid,
     ]);
 
     return result.insertId;

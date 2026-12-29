@@ -26,10 +26,12 @@ class ProjectPhysicianController {
    */
   static async approvePhysician(req, res, next) {
     try {
-      const adminId = req.user.id;
+      const { id: adminId, userType } = req.user;
       const { project_id, physicianId } = req.params;
 
-      const result = await ProjectPhysician.approve(project_id, physicianId, adminId);
+      // Convert userType to database format (admin -> A, developer -> D)
+      const reviewerUserType = userType === 'admin' ? 'A' : 'D';
+      const result = await ProjectPhysician.approve(project_id, physicianId, adminId, reviewerUserType);
 
       if (!result.success) {
         if (result.error === 'Physician cap reached') {
@@ -43,6 +45,16 @@ class ProjectPhysicianController {
           message: result.error || 'Failed to approve physician'
         });
       }
+
+      // Log the approval
+      await WorkspaceAccessLog.log(
+        project_id,
+        userType,
+        adminId,
+        'physician_approved',
+        req.ip,
+        req.get('user-agent')
+      );
 
       res.status(200).json({
         success: true,
@@ -62,11 +74,11 @@ class ProjectPhysicianController {
    */
   static async rejectPhysician(req, res, next) {
     try {
-      const adminId = req.user.id;
+      const { id: adminId, userType } = req.user;
       const { project_id, physicianId } = req.params;
       const { reason } = req.body;
 
-      const updated = await ProjectPhysician.reject(project_id, physicianId, adminId, reason);
+      const updated = await ProjectPhysician.reject(project_id, physicianId, adminId, userType, reason);
 
       if (!updated) {
         return res.status(404).json({
@@ -94,11 +106,11 @@ class ProjectPhysicianController {
    */
   static async revokePhysician(req, res, next) {
     try {
-      const adminId = req.user.id;
+      const { id: adminId, userType } = req.user;
       const { project_id, physicianId } = req.params;
       const { reason } = req.body;
 
-      const updated = await ProjectPhysician.revoke(project_id, physicianId, adminId, reason);
+      const updated = await ProjectPhysician.revoke(project_id, physicianId, adminId, userType, reason);
 
       if (!updated) {
         return res.status(404).json({
@@ -110,7 +122,7 @@ class ProjectPhysicianController {
       // Log the revocation
       await WorkspaceAccessLog.log(
         project_id,
-        'admin',
+        userType,
         adminId,
         'access_revoked',
         req.ip,

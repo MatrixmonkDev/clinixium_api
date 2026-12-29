@@ -25,6 +25,14 @@ const authMiddleware = (allowedUserTypes = null) => {
       
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
+      // Debug log
+      // console.log('Auth middleware check:', {
+      //   allowedUserTypes,
+      //   decodedUserType: decoded.userType,
+      //   includes: allowedUserTypes ? allowedUserTypes.includes(decoded.userType) : 'N/A',
+      //   url: req.url
+      // });
+
       // Check user type if specified
       if (allowedUserTypes && !allowedUserTypes.includes(decoded.userType)) {
         return res.status(403).json({

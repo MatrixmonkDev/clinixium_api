@@ -4,25 +4,22 @@ import authMiddleware from '../../../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// All routes require admin authentication
-router.use(authMiddleware(['admin']));
-
 // Get all blocking configurations
-router.get('/blocking-config', AdminBlockingController.getBlockingConfigs);
+router.get('/blocking-config', authMiddleware(['admin']), AdminBlockingController.getBlockingConfigs);
 
 // Get current effective blocking configuration (from cache)
-router.get('/blocking-config/current', AdminBlockingController.getCurrentBlockingConfig);
+router.get('/blocking-config/current', authMiddleware(['admin']), AdminBlockingController.getCurrentBlockingConfig);
 
 // Get specific blocking configuration
-router.get('/blocking-config/:level', AdminBlockingController.getBlockingConfig);
+router.get('/blocking-config/:level', authMiddleware(['admin']), AdminBlockingController.getBlockingConfig);
 
 // Create new blocking configuration
-router.post('/blocking-config', AdminBlockingController.createBlockingConfig);
+router.post('/blocking-config', authMiddleware(['admin']), AdminBlockingController.createBlockingConfig);
 
 // Update blocking configuration
-router.put('/blocking-config/:level', AdminBlockingController.updateBlockingConfig);
+router.put('/blocking-config/:level', authMiddleware(['admin']), AdminBlockingController.updateBlockingConfig);
 
 // Delete blocking configuration
-router.delete('/blocking-config/:level', AdminBlockingController.deleteBlockingConfig);
+router.delete('/blocking-config/:level', authMiddleware(['admin']), AdminBlockingController.deleteBlockingConfig);
 
 export default router;

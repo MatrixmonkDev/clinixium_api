@@ -209,9 +209,9 @@ class ValidationProjectController {
         }
         
         await connection.execute(
-          `INSERT INTO project_cases (project_id, case_code, case_number, created_at)
-           VALUES (?, ?, ?, ?)`,
-          [projectId, caseCode, i, now]
+          `INSERT INTO project_cases (project_id, case_code, case_number, total_assigned_count, total_completed_count, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, 0, 0, ?, NOW(), NOW())`,
+          [projectId, caseCode, i, i]
         );
       }
     }
@@ -1809,6 +1809,164 @@ class ValidationProjectController {
       next(error);
     } finally {
       connection.release();
+    }
+  }
+
+  // Get comprehensive project data with cases, assignments, and form submissions (Developer only)
+  static async getProjectComprehensiveData(req, res) {
+    try {
+      const { project_id } = req.params;
+      const { id: developer_id } = req.user;
+
+      // Verify developer owns the project
+      const [project] = await pool.execute(
+        'SELECT developer_id FROM validation_projects WHERE id = ?',
+        [project_id]
+      );
+
+      if (project.length === 0 || project[0].developer_id !== developer_id) {
+        return res.status(403).json({
+          success: false,
+          message: 'You do not have permission to view data for this project',
+        });
+      }
+
+      // Get project details
+      const [projectDetails] = await pool.execute(
+        `SELECT id, project_code, project_title, description, validation_objective,
+                workspace_available_from, workspace_available_until, physician_access_expiry,
+                status, use_kasm, kasm_workspace_url
+         FROM validation_projects
+         WHERE id = ?`,
+        [project_id]
+      );
+
+      if (projectDetails.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found',
+        });
+      }
+
+      // Get all cases for the project
+      const [cases] = await pool.execute(
+        `SELECT id, case_code, case_number, sort_order,
+                total_assigned_count, total_completed_count
+         FROM project_cases
+         WHERE project_id = ?
+         ORDER BY sort_order ASC`,
+        [project_id]
+      );
+
+      // Get assignments and form data for each case
+      const casesWithAssignments = await Promise.all(
+        cases.map(async (caseRow) => {
+          // Get all assignments for this case
+          const [assignments] = await pool.execute(
+            `SELECT pca.*,
+                    p.email as physician_email,
+                    p.first_name as physician_first_name,
+                    p.last_name as physician_last_name,
+                    p.anonymous_name
+             FROM physician_case_assignments pca
+             JOIN physicians p ON pca.physician_id = p.id
+             WHERE pca.case_id = ? AND pca.is_active = 1
+             ORDER BY pca.assigned_at ASC`,
+            [caseRow.id]
+          );
+
+          // Get form submissions for each assignment
+          const assignmentsWithSubmissions = await Promise.all(
+            assignments.map(async (assignment) => {
+              const [submissions] = await pool.execute(
+                `SELECT fs.*, ft.title as form_title, ft.description as form_description
+                 FROM form_submissions fs
+                 JOIN form_templates ft ON fs.form_template_id = ft.id
+                 WHERE fs.physician_case_assignment_id = ? AND fs.status = 1`,
+                [assignment.id]
+              );
+
+              // Get form submission data for each submission
+              const submissionsWithData = await Promise.all(
+                submissions.map(async (submission) => {
+                  const [data] = await pool.execute(
+                    `SELECT fsd.*, ff.field_label, ff.field_name, ff.field_type
+                     FROM form_submission_data fsd
+                     LEFT JOIN form_fields ff ON fsd.form_field_id = ff.id
+                     WHERE fsd.form_submission_id = ? AND fsd.status = 1
+                     ORDER BY ff.sort_order ASC`,
+                    [submission.id]
+                  );
+
+                  return {
+                    submission_id: submission.id,
+                    form_template_id: submission.form_template_id,
+                    form_title: submission.form_title,
+                    form_description: submission.form_description,
+                    submission_status: submission.submission_status,
+                    submitted_at: submission.submitted_at,
+                    form_data: data.map(d => ({
+                      field_label: d.field_label,
+                      field_name: d.field_name,
+                      field_type: d.field_type,
+                      text_value: d.text_value,
+                      number_value: d.number_value,
+                      date_value: d.date_value,
+                      file_url: d.file_url,
+                      array_value: d.array_value ? (typeof d.array_value === 'string' ? JSON.parse(d.array_value) : d.array_value) : null,
+                    })),
+                  };
+                })
+              );
+
+              return {
+                assignment_id: assignment.id,
+                assignment_uuid: assignment.assignment_uuid,
+                status: assignment.status,
+                physician: {
+                  id: assignment.physician_id,
+                  email: assignment.physician_email,
+                  first_name: assignment.physician_first_name,
+                  last_name: assignment.physician_last_name,
+                  anonymous_name: assignment.anonymous_name,
+                },
+                assigned_at: assignment.assigned_at,
+                started_at: assignment.started_at,
+                submitted_at: assignment.submitted_at,
+                completed_at: assignment.completed_at,
+                reviewer_comments: assignment.reviewer_comments,
+                clarification_requests: assignment.clarification_requests ? (typeof assignment.clarification_requests === 'string' ? JSON.parse(assignment.clarification_requests) : assignment.clarification_requests) : null,
+                submissions: submissionsWithData,
+              };
+            })
+          );
+
+          return {
+            case_id: caseRow.id,
+            case_code: caseRow.case_code,
+            case_number: caseRow.case_number,
+            sort_order: caseRow.sort_order,
+            total_assigned_count: caseRow.total_assigned_count,
+            total_completed_count: caseRow.total_completed_count,
+            assignments: assignmentsWithSubmissions,
+          };
+        })
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          project: projectDetails[0],
+          cases: casesWithAssignments,
+        },
+      });
+    } catch (error) {
+      console.error('Error getting project comprehensive data:', error);
+      res.status(500).json({
+        success: false,
+        message: 'Failed to get project comprehensive data',
+        error: error.message,
+      });
     }
   }
 }

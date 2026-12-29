@@ -3,6 +3,8 @@ import PhysicianController from '../controllers/physicianController.js';
 import SessionController from '../controllers/SessionController.js';
 import { validate, updateProfileSchema, changePasswordSchema } from '../../../utils/validators.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
+import physicianCaseAssignmentRoutes from './physicianCaseAssignmentRoutes.js';
+import walletRoutes from './walletRoutes.js';
 
 const router = express.Router();
 
@@ -27,6 +29,17 @@ router.get('/projects/:project_id/cases/:case_id/details', authMiddleware(['phys
 router.post('/projects/:project_id/access-request', authMiddleware(['physician']), PhysicianController.requestProjectAccess);
 router.get('/projects/:project_id/workspace', authMiddleware(['physician']), PhysicianController.getWorkspaceLink);
 router.post('/projects/:project_id/workspace-token', authMiddleware(['physician']), PhysicianController.generateWorkspaceToken);
+
+// Project decline routes
+router.post('/projects/:project_id/decline', authMiddleware(['physician']), PhysicianController.declineProject);
+router.delete('/projects/:project_id/decline', authMiddleware(['physician']), PhysicianController.revokeDecline);
+router.get('/projects/declined', authMiddleware(['physician']), PhysicianController.getDeclinedProjects);
+
+// Case assignment routes
+router.use('/', physicianCaseAssignmentRoutes);
+
+// Wallet routes
+router.use('/', walletRoutes);
 
 // Session management routes
 router.get('/sessions', authMiddleware(['physician']), SessionController.getActiveSessions);

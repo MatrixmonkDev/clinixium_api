@@ -1,6 +1,7 @@
 import express from 'express';
 import ValidationProjectController from '../controllers/validationProjectController.js';
 import ProjectThumbnailController from '../controllers/ProjectThumbnailController.js';
+import AdminCaseAssignmentController from '../../admin/controllers/AdminCaseAssignmentController.js';
 import authMiddleware from '../../../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -26,5 +27,14 @@ router.get('/projects/slug/:url_slug', developerAuth, ValidationProjectControlle
 router.get('/projects', developerAuth, ValidationProjectController.listProjects);
 router.delete('/projects/:project_id', developerAuth, ValidationProjectController.deleteProject);
 router.get('/departments/:department_id/pricing', developerAuth, ValidationProjectController.getDepartmentPricing);
+
+// Get comprehensive project data with cases, assignments, and form submissions (Developer only)
+router.get('/validation-projects/:project_id/comprehensive-data', developerAuth, ValidationProjectController.getProjectComprehensiveData);
+
+// Get physician completion status for a project (Developer only)
+router.get('/validation-projects/:project_id/physicians/:physicianId/completion-status', developerAuth, AdminCaseAssignmentController.getPhysicianCompletionStatus);
+
+// Generate PDF report for physician project (Developer only)
+router.get('/validation-projects/:project_id/physicians/:physicianId/report/pdf', developerAuth, AdminCaseAssignmentController.generatePhysicianReport);
 
 export default router;

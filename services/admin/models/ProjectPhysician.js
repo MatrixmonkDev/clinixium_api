@@ -305,7 +305,7 @@ class ProjectPhysician {
   /**
    * Approve a physician request (with cap check)
    */
-  static async approve(projectId, physicianId, reviewedBy) {
+  static async approve(projectId, physicianId, reviewedBy, reviewerUserType = 'admin') {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -339,16 +339,42 @@ class ProjectPhysician {
         return { success: false, error: 'Physician cap reached' };
       }
 
-      // Approve the request
+      // Approve the request with new reviewer columns
       const [result] = await connection.execute(
         `UPDATE project_physicians
          SET status = 'approved',
              reviewed_by = ?,
+             reviewed_by_user_type = ?,
+             reviewed_by_user_id = ?,
              reviewed_at = NOW(),
              updated_at = NOW()
          WHERE project_id = ? AND physician_id = ? AND record_status = 1`,
-        [reviewedBy, projectId, physicianId]
+        [reviewedBy, reviewerUserType, reviewedBy, projectId, physicianId]
       );
+
+      // Auto-create physician_case_assignments for all cases in the project
+      const [cases] = await connection.execute(
+        `SELECT id FROM project_cases WHERE project_id = ?`,
+        [projectId]
+      );
+
+      for (const caseRow of cases) {
+        const { v4: uuidv4 } = await import('uuid');
+        const assignment_uuid = uuidv4();
+
+        await connection.execute(
+          `INSERT INTO physician_case_assignments
+           (assignment_uuid, project_id, case_id, physician_id, status, assigned_at, created_at, updated_at, is_active)
+           VALUES (?, ?, ?, ?, 'assigned', NOW(), NOW(), NOW(), 1)`,
+          [assignment_uuid, projectId, caseRow.id, physicianId]
+        );
+
+        // Increment total_assigned_count in project_cases
+        await connection.execute(
+          `UPDATE project_cases SET total_assigned_count = total_assigned_count + 1 WHERE id = ?`,
+          [caseRow.id]
+        );
+      }
 
       await connection.commit();
 
@@ -364,16 +390,18 @@ class ProjectPhysician {
   /**
    * Reject a physician request
    */
-  static async reject(projectId, physicianId, reviewedBy, reason = null) {
+  static async reject(projectId, physicianId, reviewedBy, reviewerUserType = 'admin') {
     const [result] = await pool.execute(
       `UPDATE project_physicians
        SET status = 'rejected',
            reason = ?,
            reviewed_by = ?,
+           reviewed_by_user_type = ?,
+           reviewed_by_user_id = ?,
            reviewed_at = NOW(),
            updated_at = NOW()
        WHERE project_id = ? AND physician_id = ? AND record_status = 1`,
-      [reason, reviewedBy, projectId, physicianId]
+      [reason, reviewedBy, reviewerUserType, reviewedBy, projectId, physicianId]
     );
     return result.affectedRows > 0;
   }
@@ -381,7 +409,7 @@ class ProjectPhysician {
   /**
    * Revoke a physician's access (triggers rotation request)
    */
-  static async revoke(projectId, physicianId, reviewedBy, reason = null) {
+  static async revoke(projectId, physicianId, reviewedBy, reviewerUserType = 'admin', reason = null) {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -392,10 +420,12 @@ class ProjectPhysician {
          SET status = 'revoked',
              reason = ?,
              reviewed_by = ?,
+             reviewed_by_user_type = ?,
+             reviewed_by_user_id = ?,
              reviewed_at = NOW(),
              updated_at = NOW()
          WHERE project_id = ? AND physician_id = ? AND record_status = 1`,
-        [reason, reviewedBy, projectId, physicianId]
+        [reason, reviewedBy, reviewerUserType, reviewedBy, projectId, physicianId]
       );
 
       // Set rotation flag on project

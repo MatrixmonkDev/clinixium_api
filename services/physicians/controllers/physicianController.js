@@ -4,6 +4,7 @@ import LoginActivityService from '../../../services/loginActivityService.js';
 import pool from '../../../config/database.js';
 import ProjectPhysician from '../../admin/models/ProjectPhysician.js';
 import WorkspaceAccessLog from '../../admin/models/WorkspaceAccessLog.js';
+import PhysicianDeclinedProject from '../../shared/models/PhysicianDeclinedProject.js';
 
 class PhysicianController {
   static async getProfile(req, res, next) {
@@ -1066,6 +1067,122 @@ class PhysicianController {
   }
 
   // ============================================
+  // DECLINE PROJECT
+  // ============================================
+  static async declineProject(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const { project_id } = req.params;
+      const { decline_reason } = req.body || {};
+
+      // Check if project exists and physician's department matches
+      const [project] = await pool.execute(
+        `SELECT vp.id, vp.medical_department_id
+         FROM validation_projects vp
+         JOIN physician_departments pd ON pd.physician_id = ? AND pd.status = 1
+         WHERE vp.id = ? AND vp.medical_department_id = pd.medical_department_id AND vp.status = 'published'`,
+        [physicianId, project_id]
+      );
+
+      if (project.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Project not found or not available to your department',
+        });
+      }
+
+      // Check if already declined
+      const existingDecline = await PhysicianDeclinedProject.findByPhysicianAndProject(physicianId, project_id);
+      if (existingDecline) {
+        return res.status(400).json({
+          success: false,
+          message: 'Project already declined',
+        });
+      }
+
+      // Create decline record
+      const declineId = await PhysicianDeclinedProject.create({
+        physician_id: physicianId,
+        project_id: project_id,
+        decline_reason: decline_reason,
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Project declined successfully',
+        data: {
+          decline_id: declineId,
+          project_id: project_id,
+        },
+      });
+    } catch (error) {
+      // Handle duplicate entry error (already declined)
+      if (error.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({
+          success: false,
+          message: 'Project already declined',
+        });
+      }
+      next(error);
+    }
+  }
+
+  // ============================================
+  // REVOKE DECLINE
+  // ============================================
+  static async revokeDecline(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+      const { project_id } = req.params;
+
+      const revoked = await PhysicianDeclinedProject.revoke(physicianId, project_id);
+
+      if (!revoked) {
+        return res.status(404).json({
+          success: false,
+          message: 'Decline record not found',
+        });
+      }
+
+      res.status(200).json({
+        success: true,
+        message: 'Decline revoked successfully. You can now request access to this project.',
+        data: {
+          project_id: project_id,
+        },
+      });
+    } catch (error) {
+      console.error('Error revoking decline:', error);
+      // Handle database errors gracefully
+      if (error.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({
+          success: false,
+          message: 'Unable to revoke decline. Please try again.',
+        });
+      }
+      next(error);
+    }
+  }
+
+  // ============================================
+  // GET DECLINED PROJECTS
+  // ============================================
+  static async getDeclinedProjects(req, res, next) {
+    try {
+      const physicianId = req.user.id;
+
+      const declinedProjects = await PhysicianDeclinedProject.findByPhysician(physicianId);
+
+      res.status(200).json({
+        success: true,
+        data: declinedProjects,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // ============================================
   // GET PROJECTS AVAILABLE TO PHYSICIAN
   // ============================================
   static async listProjects(req, res, next) {
@@ -1073,12 +1190,18 @@ class PhysicianController {
       const physicianId = req.user.id;
       const { status } = req.query;
 
+      // Get declined project IDs to exclude from list
+      const declinedProjectIds = await PhysicianDeclinedProject.getDeclinedProjectIds(physicianId);
+
       // Show all projects in physician's department, with optional status filter
       // status options: 'approved' (assigned), 'requested', 'rejected', 'revoked', or null (all)
       const projects = await ProjectPhysician.listByPhysician(physicianId, status);
 
+      // Filter out declined projects
+      const availableProjects = projects.filter(project => !declinedProjectIds.includes(project.project_id));
+
       // Calculate physician rate for each project and clean up raw rate fields
-      const projectsWithRate = projects.map(project => {
+      const projectsWithRate = availableProjects.map(project => {
         const physicianRate = project.physician_base_hourly_rate || null;
 
         const { physician_base_hourly_rate, developer_department_rate, physician_compensation, ...projectData } = project;
@@ -1445,7 +1568,7 @@ class PhysicianController {
 
       // Get project cases with Kasm workspace info
       const [cases] = await pool.execute(
-        `SELECT pc.id, pc.case_code, pc.case_number, pc.status,
+        `SELECT pc.id, pc.case_code, pc.case_number, pc.total_assigned_count, pc.total_completed_count,
                 vp.kasm_workspace_url, vp.kasm_link_updated_at
          FROM project_cases pc
          JOIN validation_projects vp ON pc.project_id = vp.id

@@ -57,7 +57,7 @@ class ProjectPhysicianController {
         });
       }
 
-      const result = await ProjectPhysician.approve(project_id, physicianId, developerId);
+      const result = await ProjectPhysician.approve(project_id, physicianId, developerId, 'D');
 
       if (!result.success) {
         if (result.error === 'Physician cap reached') {

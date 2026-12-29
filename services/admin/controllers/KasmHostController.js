@@ -59,7 +59,7 @@ class KasmHostController {
     try {
       const adminId = req.user.id;
       const { host_id } = req.params;
-      const { status, reason } = req.body;
+      const { status, reason, project_id } = req.body;
 
       if (!status || !['approved', 'rejected', 'disabled'].includes(status)) {
         return res.status(400).json({
@@ -77,7 +77,7 @@ class KasmHostController {
         });
       }
 
-      // Log the host approval/rejection/disabling (Kasm host is developer-specific, not project-specific)
+      // Log the host approval/rejection/disabling
       if (status === 'approved' || status === 'rejected' || status === 'disabled') {
         const host = await KasmHost.findById(host_id);
         if (host) {
@@ -91,7 +91,7 @@ class KasmHostController {
           }
 
           await WorkspaceAccessLog.log(
-            null, // Kasm host is developer-specific, not project-specific
+            project_id || null, // Use provided project_id, or null if not specified
             'admin',
             adminId,
             eventType,
@@ -107,7 +107,8 @@ class KasmHostController {
         data: {
           host_id,
           status,
-          reason
+          reason,
+          project_id: project_id || null
         }
       });
     } catch (error) {

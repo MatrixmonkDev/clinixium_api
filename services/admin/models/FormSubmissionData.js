@@ -86,7 +86,7 @@ class FormSubmissionData {
 
   static async findBySubmissionAndField(submissionId, fieldId) {
     const query = `
-      SELECT * FROM form_submission_data 
+      SELECT * FROM form_submission_data
       WHERE form_submission_id = ? AND form_field_id = ? AND status = 1
     `;
     const [rows] = await pool.execute(query, [submissionId, fieldId]);

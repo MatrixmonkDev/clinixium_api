@@ -35,6 +35,8 @@ import adminValidationProjectRoutes from './services/admin/routes/validationProj
 import kasmHostRoutes from './services/admin/routes/kasmHostRoutes.js';
 import projectPhysicianRoutes from './services/admin/routes/projectPhysicianRoutes.js';
 import workspaceAccessLogRoutes from './services/admin/routes/workspaceAccessLogRoutes.js';
+import adminCaseAssignmentRoutes from './services/admin/routes/adminCaseAssignmentRoutes.js';
+import payoutRoutes from './services/shared/routes/payoutRoutes.js';
 import { testDbConnection } from './config/database.js';
 
 dotenv.config();
@@ -94,6 +96,8 @@ app.use('/api/admin', adminValidationProjectRoutes);
 app.use('/api/admin', kasmHostRoutes);
 app.use('/api/admin', projectPhysicianRoutes);
 app.use('/api/admin', workspaceAccessLogRoutes);
+app.use('/api/admin', adminCaseAssignmentRoutes);
+app.use('/api', payoutRoutes);
 
 // Health check
 app.get('/health', (req, res) => {
